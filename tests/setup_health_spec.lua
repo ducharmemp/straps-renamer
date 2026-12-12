@@ -9,13 +9,28 @@ it('validates setup before registration or config changes', function()
   end
 end)
 
-it('reports registered entries without requesting a title', function()
+local function health_reports(registered)
   local saved, health = package.loaded['straps.registry'], vim.health
   local reports = {}
   vim.health = setmetatable({}, { __index = function(_, key) return function(msg) reports[#reports + 1] = key .. ':' .. msg end end })
-  package.loaded['straps.registry'] = { get = function(name) return name == 'fn.renamer_excerpt' and {} or nil end }
-  require('straps_renamer.health').check()
-  assert.is_truthy(table.concat(reports):find('ok:renamer request registered', 1, true))
-  assert.same({}, plugin.status().inflight)
+  package.loaded['straps.registry'] = { get = function(name) return registered[name] and {} or nil end }
+  local ok, err = pcall(require('straps_renamer.health').check)
   package.loaded['straps.registry'], vim.health = saved, health
+  assert(ok, err)
+  return reports
+end
+
+it('reports all three registry entries without requesting a title', function()
+  local reports = health_reports({
+    ['fn.renamer_excerpt'] = true, ['fn.renamer_prompt'] = true, ['fn.renamer_clean'] = true,
+  })
+  local expected = 'ok:registry entries registered: fn.renamer_excerpt, fn.renamer_prompt, fn.renamer_clean'
+  assert.is_true(vim.tbl_contains(reports, expected), vim.inspect(reports))
+  assert.same({}, plugin.status().inflight)
+end)
+
+it('names each registry entry that is missing', function()
+  local reports = health_reports({ ['fn.renamer_excerpt'] = true })
+  local expected = 'warn:registry entries not registered: fn.renamer_prompt, fn.renamer_clean; run setup()'
+  assert.is_true(vim.tbl_contains(reports, expected), vim.inspect(reports))
 end)

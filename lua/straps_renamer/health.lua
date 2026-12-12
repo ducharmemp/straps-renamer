@@ -7,8 +7,14 @@ function M.check()
     vim.health.error("Straps is missing from runtimepath")
     return
   end
-  if registry.get("fn.renamer_excerpt") then vim.health.ok("renamer request registered")
-  else vim.health.warn("renamer request is not registered; run setup()") end
+  local entries = require("straps_renamer.entries")
+  local missing = entries.missing(registry)
+  if #missing == 0 then
+    local names = vim.tbl_map(function(definition) return definition.name end, entries.DEFINITIONS)
+    vim.health.ok("registry entries registered: " .. table.concat(names, ", "))
+  else
+    vim.health.warn("registry entries not registered: " .. table.concat(missing, ", ") .. "; run setup()")
+  end
   local status = require("straps_renamer").status()
   vim.health.info("automatic renaming enabled: " .. tostring(status.config.auto.enabled))
   vim.health.info("requests in progress: " .. #status.inflight)

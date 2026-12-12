@@ -247,6 +247,26 @@ describe("renamer.rename failure paths", function()
     assert.is_nil(title)
     assert.is_not_nil(err:find("unknown provider bogus", 1, true), err)
   end)
+
+  it("returns false and the reason when the request fails before it is sent", function()
+    vim.env.PATH = tmp .. "/ok:" .. real_path
+    local bufnr = new_session("unknown provider return")
+    vim.b[bufnr].straps_provider = "bogus"
+    local sent, reason = renamer.rename(bufnr)
+    assert.is_false(sent)
+    assert.is_not_nil(reason:find("unknown provider bogus", 1, true), reason)
+    assert.equals(0, #renamer.status().inflight)
+  end)
+
+  it("returns true when the request is sent", function()
+    vim.env.PATH = tmp .. "/ok:" .. real_path
+    local bufnr = new_session("sent return")
+    local done = false
+    local sent, reason = renamer.rename(bufnr, function() done = true end)
+    assert.is_true(sent)
+    assert.is_nil(reason)
+    vim.wait(10000, function() return done end, 20)
+  end)
 end)
 
 describe("provider_for", function()
@@ -398,6 +418,220 @@ describe("provider pin", function()
     assert.equals("claude-pinned", entry and entry.id)
     assert.equals("anthropic title for lexer.lua rename", state.session_title(path))
     assert.equals(0, vim.fn.filereadable(path .. ".meta.tmp"))
+  end)
+end)
+
+describe("errors in the completion path", function()
+  local function restoring(restore, fn)
+    local ok, err = pcall(fn)
+    restore()
+    if not ok then error(err, 0) end
+  end
+
+  local function with_clean(source, fn)
+    local saved = registry.get("fn.renamer_clean")
+    registry.define({ name = "fn.renamer_clean", kind = "fn", doc = "test", source = source })
+    restoring(function()
+      registry.define({ name = "fn.renamer_clean", kind = "fn", doc = saved.doc, source = saved.source })
+    end, fn)
+  end
+
+  local function with_raising_notify(fn)
+    local capture = vim.notify
+    vim.notify = function() error("notify exploded") end
+    restoring(function() vim.notify = capture end, fn)
+  end
+
+  local function counting(raise)
+    local calls = { n = 0 }
+    calls.cb = function(t, e)
+      calls.n, calls.title, calls.err = calls.n + 1, t, e
+      if raise then error(raise) end
+    end
+    return calls
+  end
+
+  local function wait_errmsg(text)
+    return vim.wait(5000, function() return vim.v.errmsg:find(text, 1, true) ~= nil end, 20)
+  end
+
+  local function rename_with(bufnr, calls, opts)
+    renamer.rename(bufnr, calls.cb, opts)
+    vim.wait(10000, function() return calls.n > 0 end, 20)
+    vim.wait(100, function() return false end, 20)
+  end
+
+  step(function()
+    vim.env.PATH = tmp .. "/ok:" .. real_path
+  end)
+
+  it("reports an error raised by fn.renamer_clean through the callback and an ERROR notice", function()
+    with_clean([[return function() error("boom from clean") end]], function()
+      local bufnr, path = new_session("clean raises")
+      state.set_session_title(path, "before")
+      local calls, n = counting(), #notices
+      rename_with(bufnr, calls)
+      assert.equals(1, calls.n)
+      assert.is_nil(calls.title)
+      assert.is_not_nil(calls.err:find("boom from clean", 1, true), calls.err)
+      assert.is_not_nil(calls.err:find("could not finish the rename: ", 1, true), calls.err)
+      assert.equals(vim.log.levels.ERROR, notices[#notices].level)
+      assert.is_true(#notices > n)
+      assert.is_not_nil(notices[#notices].msg:find("boom from clean", 1, true), notices[#notices].msg)
+      assert.equals("before", state.session_title(path))
+      assert.equals(0, #renamer.status().inflight)
+    end)
+  end)
+
+  it("reports the raised clean error at WARN for quiet = true and quiet = \"silent\"", function()
+    with_clean([[return function() error("boom from clean") end]], function()
+      for _, quiet in ipairs({ true, "silent" }) do
+        local bufnr = new_session("clean raises quietly")
+        local calls, n = counting(), #notices
+        rename_with(bufnr, calls, { quiet = quiet })
+        assert.equals(1, calls.n)
+        assert.equals(n + 1, #notices, "quiet = " .. tostring(quiet))
+        assert.is_not_nil(calls.err:find("boom from clean", 1, true), calls.err)
+        assert.is_not_nil(notices[#notices].msg:find("boom from clean", 1, true), notices[#notices].msg)
+        assert.equals(vim.log.levels.WARN, notices[#notices].level)
+      end
+    end)
+  end)
+
+  it("treats a non-string or empty title from fn.renamer_clean as no usable title", function()
+    for _, value in ipairs({ "{}", '""' }) do
+      with_clean("return function() return " .. value .. " end", function()
+        local bufnr, path = new_session("clean returns " .. value)
+        state.set_session_title(path, "before")
+        local calls = counting()
+        rename_with(bufnr, calls)
+        assert.equals(1, calls.n)
+        assert.is_not_nil(calls.err:find("returned no usable title", 1, true), calls.err)
+        assert.equals("before", state.session_title(path))
+      end)
+    end
+  end)
+
+  it("completes a rename when vim.notify raises on every call", function()
+    local bufnr, path = new_session("notify raises")
+    local calls, again = counting(), counting()
+    local ok = true
+    with_raising_notify(function()
+      ok = pcall(rename_with, bufnr, calls)
+      rename_with(bufnr, again)
+    end)
+    assert.is_true(ok)
+    assert.equals(1, calls.n)
+    assert.equals("anthropic title for lexer.lua rename", calls.title)
+    assert.equals("anthropic title for lexer.lua rename", state.session_title(path))
+    assert.is_nil(again.err)
+    assert.equals("anthropic title for lexer.lua rename", again.title)
+    assert.equals(0, #renamer.status().inflight)
+  end)
+
+  it("reports a failed request through the callback when vim.notify raises on every call", function()
+    vim.env.PATH = tmp .. "/http500:" .. real_path
+    local bufnr = new_session("notify raises on failure")
+    local calls, ok = counting(), true
+    restoring(function() vim.env.PATH = tmp .. "/ok:" .. real_path end, function()
+      with_raising_notify(function() ok = pcall(rename_with, bufnr, calls) end)
+    end)
+    assert.is_true(ok)
+    assert.equals(1, calls.n)
+    assert.is_not_nil(calls.err:find("HTTP 500", 1, true), calls.err)
+    assert.equals(0, #renamer.status().inflight)
+  end)
+
+  it("refuses an unsaved buffer through the callback when vim.notify raises on every call", function()
+    local scratch = vim.api.nvim_create_buf(true, false)
+    local calls, ok = counting(), true
+    with_raising_notify(function() ok = pcall(renamer.rename, scratch, calls.cb) end)
+    assert.is_true(ok)
+    assert.equals(1, calls.n)
+    assert.is_not_nil(calls.err:find("not a saved session", 1, true), calls.err)
+  end)
+
+  it("reports an error from the caller's callback once, with one traceback, after a successful rename", function()
+    local bufnr, path = new_session("caller raises")
+    vim.v.errmsg = ""
+    local calls = counting("caller exploded on success")
+    rename_with(bufnr, calls)
+    assert.is_true(wait_errmsg("caller exploded on success"), vim.v.errmsg)
+    local _, tracebacks = vim.v.errmsg:gsub("stack traceback:", "")
+    assert.equals(1, tracebacks, vim.v.errmsg)
+    assert.is_nil(vim.v.errmsg:find("vim.schedule callback", 1, true), vim.v.errmsg)
+    assert.equals(1, calls.n)
+    assert.equals("anthropic title for lexer.lua rename", state.session_title(path))
+  end)
+
+  it("reports an error from the caller's callback after a failed rename", function()
+    with_clean([[return function() return nil end]], function()
+      local bufnr = new_session("caller raises on failure")
+      vim.v.errmsg = ""
+      local calls = counting("caller exploded on failure")
+      rename_with(bufnr, calls)
+      assert.is_true(wait_errmsg("caller exploded on failure"), vim.v.errmsg)
+      assert.equals(1, calls.n)
+    end)
+  end)
+
+  it("reports a request that fails before sending once, and reports the caller's error", function()
+    local saved = straps.config.base_url
+    straps.config.base_url = "not-a-url"
+    local bufnr = new_session("bad base url")
+    vim.v.errmsg = ""
+    local n = #notices
+    local calls, ok, sent, reason = counting("caller exploded on bad url"), false, nil, nil
+    restoring(function() straps.config.base_url = saved end, function()
+      ok, sent, reason = pcall(renamer.rename, bufnr, calls.cb)
+    end)
+    assert.is_true(ok)
+    assert.is_false(sent)
+    assert.is_not_nil(reason:find("base_url", 1, true), reason)
+    assert.equals(0, #renamer.status().inflight)
+    assert.is_true(wait_errmsg("caller exploded on bad url"), vim.v.errmsg)
+    assert.equals(1, calls.n)
+    local errors = {}
+    for i = n + 1, #notices do
+      if notices[i].level == vim.log.levels.ERROR then errors[#errors + 1] = notices[i].msg end
+    end
+    assert.equals(1, #errors, vim.inspect(errors))
+    assert.is_not_nil(errors[1]:find("base_url", 1, true), errors[1])
+  end)
+
+  it("calls the caller's callback once when request.send calls it and then raises", function()
+    local request = require("straps_renamer.request")
+    local real_send = request.send
+    request.send = function(_, _, _, cb) cb(nil, "early") error("after cb") end
+    local bufnr = new_session("send raises after cb")
+    local calls, ok, n = counting(), false, #notices
+    restoring(function() request.send = real_send end, function()
+      ok = pcall(renamer.rename, bufnr, calls.cb)
+    end)
+    assert.is_true(ok)
+    assert.equals(1, calls.n)
+    assert.equals(0, #renamer.status().inflight)
+    assert.equals(n + 2, #notices, vim.inspect(notices))
+    assert.equals("straps_renamer: anthropic: early", notices[#notices].msg)
+  end)
+
+  it(":StrapsRenameAuto stores the title when vim.notify raises on every call", function()
+    local bufnr, path = new_session("command with raising notify")
+    vim.api.nvim_set_current_buf(bufnr)
+    local ok = false
+    with_raising_notify(function()
+      ok = pcall(vim.cmd, "StrapsRenameAuto")
+      vim.wait(10000, function() return state.session_title(path) ~= nil end, 20)
+    end)
+    assert.is_true(ok)
+    assert.equals("anthropic title for lexer.lua rename", state.session_title(path))
+  end)
+
+  it(":StrapsRenameAuto on a non-session buffer does not raise when vim.notify raises", function()
+    vim.api.nvim_set_current_buf(vim.api.nvim_create_buf(true, false))
+    local ok = false
+    with_raising_notify(function() ok = pcall(vim.cmd, "StrapsRenameAuto") end)
+    assert.is_true(ok)
   end)
 end)
 

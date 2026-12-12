@@ -46,4 +46,146 @@ describe("title.clean", function()
     assert.is_nil(title.clean(42))
     assert.is_nil(title.clean("fine title", 0))
   end)
+
+  local function cases(list)
+    for _, case in ipairs(list) do
+      assert.are.same({ input = case[1], output = case[2] }, { input = case[1], output = title.clean(case[1]) })
+    end
+  end
+
+  it("strips markdown heading, bullet and numbered-list markers", function()
+    cases({
+      { "# fix lexer.lua scan", "fix lexer.lua scan" },
+      { "- fix it", "fix it" },
+      { "1. fix it", "fix it" },
+      { "2) fix it", "fix it" },
+    })
+  end)
+
+  it("strips a Title: prefix in any letter case, bare, inside emphasis or inside quotes", function()
+    cases({
+      { "TITLE: x", "x" },
+      { "**Title:** fix lexer.lua scan", "fix lexer.lua scan" },
+      { "**Title**: fix it", "fix it" },
+      { "*Title:* fix it", "fix it" },
+      { "__Title:__ fix it", "fix it" },
+      { "_Title:_ fix it", "fix it" },
+      { "**Title: fix lexer.lua scan**", "fix lexer.lua scan" },
+      { "*Title: fix lexer.lua scan*", "fix lexer.lua scan" },
+      { '"Title: fix it"', "fix it" },
+    })
+  end)
+
+  it("strips emphasis that wraps the whole line, before and after a trailing period", function()
+    cases({
+      { "Title: **fix lexer.lua scan**", "fix lexer.lua scan" },
+      { "*fix the parser*", "fix the parser" },
+      { "**fix it**.", "fix it" },
+      { "**fix it.**", "fix it" },
+      { "Title: **fix the parser**.", "fix the parser" },
+      { "**fix * it**", "fix * it" },
+      { "**fix it**..", "fix it" },
+      { "***fix it***", "fix it" },
+      { "***a** b***", "***a** b***" },
+      { "fix it...", "fix it" },
+      { "**fix parser (lexer.lua)**", "fix parser (lexer.lua)" },
+      { "**fix café**", "fix café" },
+      { "**why does scan fail?**", "why does scan fail?" },
+    })
+  end)
+
+  it("keeps emphasis markers that belong to separate words or to globs", function()
+    cases({
+      { "**a** and **b**", "**a** and **b**" },
+      { "*a* and *b*", "*a* and *b*" },
+      { "*.lua files skipped by scan of lua/*", "*.lua files skipped by scan of lua/*" },
+      { "**/*.lua glob excludes tests/**", "**/*.lua glob excludes tests/**" },
+    })
+  end)
+
+  it("strips quotes nested with emphasis in either order", function()
+    cases({
+      { '**"fix the parser"**', "fix the parser" },
+      { '"**fix it**"', "fix it" },
+    })
+  end)
+
+  it("strips quotes and backticks only as a pair around the whole line", function()
+    cases({
+      { "`lexer.lua` scan fix", "`lexer.lua` scan fix" },
+      { "`a` and `b`", "`a` and `b`" },
+      { "fix `x`", "fix `x`" },
+      { '"quoted" word', '"quoted" word' },
+      { "'a' and 'b'", "'a' and 'b'" },
+      { "\"'fix it'\"", "'fix it'" },
+      { "''fix it''", "''fix it''" },
+    })
+  end)
+
+  it("strips curly quotes as a pair around the whole line", function()
+    cases({
+      { "\u{201C}fix lexer.lua scan\u{201D}", "fix lexer.lua scan" },
+      { "\u{2018}fix the parser\u{2019}", "fix the parser" },
+      { "\u{2018}don\u{2019}t stop\u{2019}", "don\u{2019}t stop" },
+      { "Title: \u{201C}fix it.\u{201D}", "fix it" },
+      { "**\u{201C}fix the parser\u{201D}**", "fix the parser" },
+      { "\u{201C}quoted\u{201D} word", "\u{201C}quoted\u{201D} word" },
+      { "\u{201C}fix\u{201D} the scan\u{201D}", "\u{201C}fix\u{201D} the scan\u{201D}" },
+      { "\u{201C}a\u{201D} and \u{201C}b\u{201D}", "\u{201C}a\u{201D} and \u{201C}b\u{201D}" },
+    })
+    assert.is_nil(title.clean("\u{201D}"))
+    assert.is_nil(title.clean("\u{201C}\u{201D}"))
+  end)
+
+  it("uses the next line when a line cleans to nothing", function()
+    cases({
+      { "**Title:**\nfix lexer.lua scan", "fix lexer.lua scan" },
+      { "Title:\n\nfix lexer.lua scan", "fix lexer.lua scan" },
+      { '""\nfix it', "fix it" },
+      { "```\nfix lexer.lua scan\n```", "fix lexer.lua scan" },
+      { "```text\nfix it\n```", "fix it" },
+      { "~~~\nfix it\n~~~", "fix it" },
+      { "  ```lua\nfix it\n  ```", "fix it" },
+      { "```fix lexer.lua scan```", "fix lexer.lua scan" },
+      { "```lexer.lua``` scan fix", "```lexer.lua``` scan fix" },
+      { "fix it\nsecond title", "fix it" },
+    })
+    assert.is_nil(title.clean("**Title:**\n\n```\n```"))
+  end)
+
+  it("strips a code span of any backtick run length around the whole line", function()
+    cases({
+      { "``x``", "x" },
+      { "```` fix it ````", "fix it" },
+      { "``fix `x` scan``", "fix `x` scan" },
+      { "`fix ``x`` scan`", "fix ``x`` scan" },
+      { "``a`` and ``b``", "``a`` and ``b``" },
+      { "``fix it`", "``fix it`" },
+      { "`fix it``", "`fix it``" },
+    })
+    assert.is_nil(title.clean("` `"))
+  end)
+
+  it("cleans a long run of backticks or periods within 250 ms", function()
+    for _, line in ipairs({ string.rep("`", 2000) .. "x", string.rep(".", 20000) .. "x" }) do
+      local start = vim.uv.hrtime()
+      assert.equals(line, title.clean(line, #line))
+      assert.is_true(vim.uv.hrtime() - start < 250e6)
+    end
+  end)
+
+  it("leaves years, apostrophes inside words, bare underscores and dunder names alone", function()
+    cases({
+      { "2024. review", "2024. review" },
+      { "123. fix", "123. fix" },
+      { "'don't stop'", "don't stop" },
+      { "'rock'n'roll title'", "rock'n'roll title" },
+      { "_G and vim_", "_G and vim_" },
+      { '"fix it."', "fix it" },
+      { "'single quoted'", "single quoted" },
+      { "__init__", "__init__" },
+    })
+    assert.is_nil(title.clean('"'))
+    assert.is_nil(title.clean("`"))
+  end)
 end)

@@ -387,6 +387,43 @@ describe("enabled and notify", function()
     assert.equals(vim.log.levels.WARN, notices[#notices].level)
     assert.is_not_nil(notices[#notices].msg:find("excerpt exploded", 1, true), notices[#notices].msg)
   end)
+
+  it("a request that fails before it is sent is reported as not sent and uses up on_start", function()
+    local saved = straps.config.base_url
+    straps.config.base_url = "not-a-url"
+    local bufnr = new_session("bad base url on start")
+    local before, n = calls(), #notices
+    local ran, ok, why = pcall(renamer._on_run_start, bufnr)
+    straps.config.base_url = saved
+    assert.is_true(ran, ok)
+    assert.is_false(ok)
+    assert.is_not_nil(why:find("rename refused", 1, true), why)
+    assert.is_not_nil(why:find("base_url", 1, true), why)
+    assert.is_true(vim.b[bufnr].straps_renamer_started)
+    assert.equals(n + 1, #notices)
+    assert.equals(vim.log.levels.WARN, notices[#notices].level)
+    assert.equals(before, calls())
+  end)
+
+  it("a handler error does not escape the autocmd when vim.notify raises", function()
+    local registry = require("straps.registry")
+    local saved = registry.get("fn.renamer_excerpt")
+    registry.define({ name = "fn.renamer_excerpt", kind = "fn", doc = "test: raise",
+      source = [[return function() error("excerpt exploded") end]] })
+    local capture = vim.notify
+    vim.notify = function() error("notify exploded in handler") end
+    local ok = false
+    local ran, err = pcall(function()
+      local bufnr = new_session("boom with raising notify")
+      vim.v.errmsg = ""
+      ok = pcall(fire, "StrapsRunStart", { bufnr = bufnr })
+    end)
+    vim.notify = capture
+    registry.define({ name = "fn.renamer_excerpt", kind = "fn", doc = saved.doc, source = saved.source })
+    assert.is_true(ran, err)
+    assert.is_true(ok)
+    assert.is_nil(vim.v.errmsg:find("notify exploded in handler", 1, true), vim.v.errmsg)
+  end)
 end)
 
 step(function()

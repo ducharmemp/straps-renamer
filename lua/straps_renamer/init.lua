@@ -130,21 +130,58 @@ local function quoted(title)
   return '"' .. tostring(title) .. '"'
 end
 
+local function notify(msg, level)
+  pcall(vim.notify, "straps_renamer: " .. msg, level)
+end
+
+local function error_text(err)
+  local ok, text = pcall(tostring, err)
+  if ok and type(text) == "string" then
+    return text
+  end
+  return "error object without a message"
+end
+
+local function once_with_deferred_errors(fn)
+  local done = false
+  local function call(...)
+    if done then
+      return
+    end
+    done = true
+    local args = vim.F.pack_len(...)
+    local ok, trace = xpcall(function() return fn(vim.F.unpack_len(args)) end, debug.traceback)
+    if not ok then
+      vim.schedule(function() vim.api.nvim_echo({ { error_text(trace) } }, true, { err = true }) end)
+    end
+  end
+  return call, function() return done end
+end
+
 --- Generate and store a title for the session in bufnr. cb(title, err) is
---- optional; the result is also reported through vim.notify. Returns true
---- when a request was sent, false when the rename was refused before
---- sending. opts.quiet (automatic renames) lowers the notices: success to
+--- optional; the result is also reported through vim.notify. cb runs at most
+--- once; an error cb raises is reported once from vim.schedule as an error
+--- message (sets v:errmsg) with cb's traceback, so it never propagates into
+--- rename or the request callback.
+--- Returns false and the reason when the rename was refused or the request
+--- failed before rename returned (unknown provider, disabled layer, invalid
+--- base_url). Otherwise returns true; a failure that arrives after rename
+--- returns (HTTP error, failed token refresh, missing curl) goes only to cb and
+--- the notice. opts.quiet (automatic renames) lowers the notices: success to
 --- INFO or nothing when opts.quiet == "silent", failures to WARN, an empty
 --- transcript to nothing.
 function M.rename(bufnr, cb, opts)
   ensure_entries()
   bufnr = bufnr or vim.api.nvim_get_current_buf()
-  cb = cb or function() end
+  local cb_called
+  cb, cb_called = once_with_deferred_errors(cb or function() end)
   opts = opts or {}
+  local failure
   local function fail(msg, level)
     if level ~= "silent" then
-      vim.notify("straps_renamer: " .. msg, level or vim.log.levels.ERROR)
+      notify(msg, level or vim.log.levels.ERROR)
     end
+    failure = msg
     cb(nil, msg)
     return false, msg
   end
@@ -166,20 +203,19 @@ function M.rename(bufnr, cb, opts)
   local prompt = registry.call("fn.renamer_prompt", excerpt)
   local request = require("straps_renamer.request")
   local ok_provider, provider, provider_err = pcall(request.provider_for, bufnr)
-  if not ok_provider then return fail(tostring(provider), failure_level) end
+  if not ok_provider then return fail(error_text(provider), failure_level) end
   if provider_err then return fail(provider_err, failure_level) end
   local title_at_send = M.title_of(path)
   inflight[bufnr] = true
   if not opts.quiet then
-    vim.notify("straps_renamer: asking " .. provider .. " for a title…", vim.log.levels.INFO)
+    notify("asking " .. provider .. " for a title…", vim.log.levels.INFO)
   end
-  local ok_send, send_err = pcall(request.send, provider, cfg, prompt, function(raw, err)
-    inflight[bufnr] = nil
+  local function complete(raw, err)
     if not raw then
-      return fail(provider .. ": " .. tostring(err), failure_level)
+      return fail(provider .. ": " .. error_text(err), failure_level)
     end
     local title = registry.call("fn.renamer_clean", raw, cfg.max_title_chars)
-    if not title then
+    if type(title) ~= "string" or title == "" then
       return fail(provider .. " returned no usable title: " .. quoted(raw), failure_level)
     end
     if M.title_of(path) ~= title_at_send then
@@ -191,13 +227,24 @@ function M.rename(bufnr, cb, opts)
     end
     refresh_views()
     if opts.quiet ~= "silent" then
-      vim.notify("straps_renamer: session titled " .. title, vim.log.levels.INFO)
+      notify("session titled " .. title, vim.log.levels.INFO)
     end
     cb(title)
+  end
+  local ok_send, send_err = pcall(request.send, provider, cfg, prompt, function(raw, err)
+    inflight[bufnr] = nil
+    local ok, raised = pcall(complete, raw, err)
+    if not ok then
+      fail("could not finish the rename: " .. error_text(raised), failure_level)
+    end
   end, bufnr)
+  if cb_called() and failure then
+    inflight[bufnr] = nil
+    return false, failure
+  end
   if not ok_send then
     inflight[bufnr] = nil
-    return fail("could not start the request: " .. tostring(send_err), failure_level)
+    return fail("could not start the request: " .. error_text(send_err), failure_level)
   end
   return true
 end
@@ -268,7 +315,7 @@ local function guarded(handler)
     end
     local ok, err = pcall(handler, bufnr, args.data.reason)
     if not ok then
-      vim.notify("straps_renamer: automatic rename failed: " .. tostring(err), vim.log.levels.WARN)
+      notify("automatic rename failed: " .. error_text(err), vim.log.levels.WARN)
     end
   end
 end
@@ -290,7 +337,7 @@ function M.define_command()
   vim.api.nvim_create_user_command("StrapsRenameAuto", function()
     local target = require("straps.ui").resolve_session(vim.api.nvim_get_current_buf())
     if not target then
-      vim.notify("straps_renamer: run :StrapsRenameAuto on a session buffer", vim.log.levels.ERROR)
+      notify("run :StrapsRenameAuto on a session buffer", vim.log.levels.ERROR)
       return
     end
     M.rename(target)
