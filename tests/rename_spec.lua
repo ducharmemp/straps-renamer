@@ -120,7 +120,7 @@ describe("renamer.rename over Anthropic", function()
     assert.equals("anthropic title for lexer.lua rename", state.session_summary(path))
   end)
 
-  it("posts a non-streaming Messages request with the cheap model and the excerpt", function()
+  it("posts a non-streaming Messages request with the default Anthropic model and the excerpt", function()
     local argv = read_argv(1)
     assert.is_not_nil(argv:find("http://renamer-fake.invalid/v1/messages", 1, true))
     assert.is_not_nil(argv:find("x-api-key: test-anthropic-key", 1, true))
@@ -329,7 +329,7 @@ describe(":StrapsRenameAuto and core :StrapsRename", function()
   it("leaves core's :StrapsRename in place and installs no redefinition autocmds", function()
     local cmd = vim.api.nvim_get_commands({})["StrapsRename"]
     assert.is_not_nil(cmd)
-    assert.is_nil(cmd.definition:find("cheap model", 1, true), cmd.definition)
+    assert.is_nil(cmd.definition:find("straps_renamer:", 1, true), cmd.definition)
     assert.is_false(pcall(vim.api.nvim_get_autocmds, { group = "straps_renamer" }))
   end)
 

@@ -89,7 +89,10 @@ local function specification(provider, cfg, prompt, ctx, key, source, account, b
     return { url = url, headers = headers, body = body, stream = source == "codex", extract = response_text }
   end
   local model, model_err = cfg.anthropic_model, nil
-  if provider == "llamacpp" then model, model_err = providers.resolve_model(provider, ctx.bufnr, config) end
+  if provider == "llamacpp" then
+    model = cfg.llamacpp_model
+    if model == nil then model, model_err = providers.resolve_model(provider, ctx.bufnr, config) end
+  end
   if model_err then error(model_err, 0) end
   if type(model) ~= "string" or model == "" then error("no model configured for " .. provider, 0) end
   vim.list_extend(headers, { "-H", "anthropic-version: 2023-06-01" })

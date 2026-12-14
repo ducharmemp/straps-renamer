@@ -1,5 +1,5 @@
 {
-  description = "straps-renamer — :StrapsRenameAuto titles a straps session with a cheap model so the session is greppable";
+  description = "straps-renamer — :StrapsRenameAuto generates searchable Straps session titles";
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixpkgs-unstable";

@@ -1,8 +1,3 @@
--- straps-renamer: :StrapsRenameAuto asks a cheap model for a grep-friendly
--- title and stores it as the session's durable title (the same .meta file
--- straps' own :StrapsRename {title} writes). The same rename runs
--- automatically on a session's first run and every few runs.
-
 local M = {}
 
 M.config = {
@@ -42,8 +37,9 @@ function M.setup(opts)
   local function validate(options, defaults, prefix)
     for key, value in pairs(options) do
       local name = prefix .. tostring(key)
-      local expected = name == "codex_model" and "string" or type(defaults[key])
-      assert(defaults[key] ~= nil or name == "codex_model", "straps_renamer: unknown option " .. name)
+      local optional_model = name == "codex_model" or name == "llamacpp_model"
+      local expected = optional_model and "string" or type(defaults[key])
+      assert(defaults[key] ~= nil or optional_model, "straps_renamer: unknown option " .. name)
       assert(type(value) == expected, "straps_renamer: invalid type for " .. name)
       if type(value) == "table" then
         validate(value, defaults[key], name .. ".")
@@ -332,7 +328,6 @@ end
 M._on_run_start = on_run_start
 M._on_run_end = on_run_end
 
---- :StrapsRenameAuto   ask the cheap model for a title and store it
 function M.define_command()
   vim.api.nvim_create_user_command("StrapsRenameAuto", function()
     local target = require("straps.ui").resolve_session(vim.api.nvim_get_current_buf())
@@ -343,7 +338,7 @@ function M.define_command()
     M.rename(target)
   end, {
     nargs = 0,
-    desc = "straps_renamer: title this session with a cheap model",
+    desc = "straps_renamer: ask the configured model to title this session",
   })
 end
 

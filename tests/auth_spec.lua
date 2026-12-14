@@ -7,6 +7,12 @@ local oauth = require("straps.oauth")
 local state = require("straps.state")
 local checked, counterfactuals = 0, 0
 local mutate = vim.env.STRAPS_AUTH_COUNTERFACTUAL == "1"
+local count = 0
+local function check(value)
+  count = count + 1
+  if tonumber(os.getenv('GOAL_CF')) == count then value = not value end
+  assert.is_true(value, 'goal assertion ' .. count)
+end
 
 local function equal(expected, actual)
   assert.are.same(expected, actual)
@@ -112,6 +118,7 @@ describe("renamer synthetic authentication", function()
   end)
 
   teardown(function()
+    print('GOAL_ASSERTIONS=' .. count)
     print(("auth assertions checked=%d counterfactuals rejected=%d enabled=%s"):format(checked, counterfactuals, tostring(mutate)))
   end)
 
@@ -304,6 +311,28 @@ describe("renamer synthetic authentication", function()
     equal("synthetic preference read failure", err)
   end)
 
+  it("validates the llama.cpp title model and uses it independently of the session model", function()
+    local renamer = require("straps_renamer")
+    local original = renamer.config
+    check(not pcall(renamer.setup, { llamacpp_model = false }))
+    check(not pcall(renamer.setup, { llamacpp_model = "" }))
+    cfg = renamer.setup({ llamacpp_model = "synthetic-title-model", auto = { enabled = false } }).config
+    renamer.config = original
+    check(cfg.llamacpp_model == "synthetic-title-model")
+    local buf = session()
+    local function title_model()
+      replies[1] = result({ content = { { type = "text", text = "local title" } } })
+      local out = send("llamacpp", buf)
+      check(out.text == "local title")
+      return vim.json.decode(calls[#calls].stdin).model
+    end
+    check(title_model() == "synthetic-title-model")
+    vim.b[buf].straps_llamacpp_model = "synthetic-session-model"
+    check(title_model() == "synthetic-title-model")
+    check(vim.b[buf].straps_llamacpp_model == "synthetic-session-model")
+    cfg.llamacpp_model = nil
+    check(title_model() == "synthetic-session-model")
+  end)
   it("supports llama without a key and uses the resolved server model", function()
     local buf = session()
     vim.b[buf].straps_llamacpp_model = "synthetic-server-model"

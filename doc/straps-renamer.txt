@@ -1,40 +1,389 @@
-*straps-renamer.txt* Generated Straps session titles
+*straps-renamer.txt*  Model-generated session titles for Straps
 
-*straps-renamer* *straps-renamer-setup*
-Install Straps and this plugin on runtimepath: >lua
-  require("straps").setup()
-  require("straps_renamer").setup({ auto = { enabled = false } })
+                                                              *straps-renamer*
+A model titles your sessions, so the resume picker and agent dashboard show
+what each one is about. An extension for Straps (|straps|). License: MIT.
+
+==============================================================================
+CONTENTS                                             *straps-renamer-contents*
+
+    1. Introduction ......................... |straps-renamer-introduction|
+    2. Requirements ......................... |straps-renamer-requirements|
+    3. Installation ......................... |straps-renamer-install|
+    4. Quick start .......................... |straps-renamer-quickstart|
+    5. Commands ............................. |straps-renamer-commands|
+    6. Automatic renames .................... |straps-renamer-auto|
+    7. Configuration ........................ |straps-renamer-config|
+    8. Provider ............................. |straps-renamer-provider|
+    9. Data and privacy ..................... |straps-renamer-data|
+   10. Status and health check .............. |straps-renamer-status|
+   11. Registry entries ..................... |straps-renamer-tools|
+
+==============================================================================
+1. INTRODUCTION           *straps-renamer-introduction* *straps-renamer-intro*
+
+|:StrapsRenameAuto| asks the session's provider for a title
+(|straps-renamer-provider| lists the default models) and stores it as the
+session's durable title, in the same `<session>.straps.meta` file that
+Straps' own |:StrapsRename| {title} writes. The same rename runs on its own
+when a session's first run starts and after every third run by default
+(|straps-renamer-auto|). The resume picker, the agent dashboard
+(|:StrapsAgents|) and `:StrapsResume<Tab>` show that title.
+
+The prompt asks for 4 to 12 words naming the concrete subject (file names,
+function names, commands, error strings), with identifiers kept as written.
+
+==============================================================================
+2. REQUIREMENTS                                  *straps-renamer-requirements*
+
+- Straps, with a provider login or API key, and Straps' requirements
+  (Neovim 0.11 or newer).
+- curl.
+
+==============================================================================
+3. INSTALLATION                *straps-renamer-setup* *straps-renamer-install*
+
+straps-suite (https://github.com/ducharmemp/straps-suite) includes this
+extension as `extensions.renamer` (|straps-suite-renamer|) and turns
+automatic renames off (`renamer = { auto = { enabled = false } }`). Under
+straps-suite, the suite's `prepare()` stops this plugin's script from
+installing the command and autocmds, and the suite's `setup()` registers
+them with its settings.
+
+`trynix` is a flake package that starts Neovim with Straps and this
+extension configured: >sh
+    nix run github:ducharmemp/straps-renamer#trynix
 <
-The Lua module keeps its underscore name. setup(opts) returns the module.
-Unknown keys and invalid types raise errors before configuration changes.
-Options: anthropic_model, anthropic_max_tokens (200), openai_model,
-openai_max_output_tokens (200), codex_model (optional), max_excerpt_bytes
-(12000), tool_input_bytes (160), max_title_chars (80), timeout_ms (30000).
-Model names must be nonempty strings; numeric limits must be finite and positive.
-auto contains enabled (true), on_start (true), every_runs (3), subagents
-(false), keep_manual (true), notify (true). every_runs accepts nonnegative
-numbers; 0 disables periodic titles and fractions are floored.
+The plugin script (`plugin/straps_renamer.lua`) defines |:StrapsRenameAuto|
+and installs the automatic-rename autocmds when the plugin loads, so a
+standalone install works without `setup()`. Call `setup()` to change
+options.
 
-Automatic renaming is enabled when the plugin loads, even without setup().
-Each request sends a transcript excerpt, including user/assistant text and
-tool inputs, to the session provider. Disable auto.enabled to stop automatic
-requests. Manual titles are retained by default, including titles changed
-while a request is in progress. See README.md for provider credentials.
+lazy.nvim: >lua
+    {
+      'ducharmemp/straps-renamer',
+      lazy = false,
+      dependencies = { 'ducharmemp/straps' },
+      main = 'straps_renamer',
+      opts = {},
+    }
+<
+Keep your Straps spec with its `setup()` call; lazy.nvim runs it before this
+extension's setup.
 
-*straps-renamer-commands* *:StrapsRenameAuto*
-:StrapsRenameAuto requests a title for the current saved Straps session.
-The result updates <session>.straps.meta while retaining other metadata.
-Straps' :StrapsRename command remains unchanged.
+vim.pack (requires Neovim 0.12): >lua
+    vim.pack.add({
+      'https://github.com/ducharmemp/straps',
+      'https://github.com/ducharmemp/straps-renamer',
+    })
+    require('straps').setup()
+    require('straps_renamer').setup()
+<
+Any other plugin manager: put the plugin on 'runtimepath' after Straps and
+call: >lua
+    require("straps").setup()
+    require("straps_renamer").setup({})
+<
+Nixvim flake inputs: >nix
+    {
+      inputs.straps.url = "github:ducharmemp/straps";
+      inputs.straps-renamer.url = "github:ducharmemp/straps-renamer";
+    }
+<
+Nixvim configuration: >nix
+    {
+      imports = [
+        inputs.straps.nixvimModules.default
+        inputs.straps-renamer.nixvimModules.default
+      ];
+      plugins.straps.enable = true;
+      plugins.straps-renamer.enable = true;
+      plugins.straps-renamer.settings = { max_title_chars = 60; };
+    }
+<
+`setup(opts)` returns the module. Setup rejects unknown keys, invalid types,
+empty model names, and nonfinite or out-of-range numbers before changing
+configuration.
 
-*straps-renamer-tools*
-This plugin defines no agent tools. Registry defaults fn.renamer_excerpt,
-fn.renamer_prompt and fn.renamer_clean control excerpt, prompt and cleanup.
-Redefine a default with :StrapsEdit; setup preserves user redefinitions.
+==============================================================================
+4. QUICK START                                     *straps-renamer-quickstart*
 
-*straps-renamer-status*
-require("straps_renamer").status() returns entries, inflight and config.
-inflight lists buffer numbers with outstanding title requests.
-:checkhealth straps_renamer reports registry setup, automatic renaming and curl.
-Health checks do not make provider requests or test credentials.
+Title a session now: open a saved session that has at least one exchange
+and run |:StrapsRenameAuto|. Neovim reports
+`straps_renamer: asking <provider> for a title…`. When the reply arrives,
+`:StrapsResume!` lists the session under its new title.
 
-vim:tw=78:ts=8:ft=help:norl:
+Keep a title of your own: run |:StrapsRename| {title}. With the default
+`auto.keep_manual`, automatic renames leave that title in place.
+
+Stop automatic renames in a standalone install: >lua
+    require("straps_renamer").setup({ auto = { enabled = false } })
+<
+|:StrapsRenameAuto| still works with automatic renames off.
+
+==============================================================================
+5. COMMANDS                                          *straps-renamer-commands*
+
+                                                           *:StrapsRenameAuto*
+:StrapsRenameAuto
+        Send a transcript excerpt of the current saved Straps session to the
+        provider's model and store the reply as the title. While the request
+        is in flight, Neovim reports
+        `straps_renamer: asking <provider> for a title…` at
+        INFO level. The result updates `<session>.straps.meta` and keeps the
+        file's other fields.
+
+straps-renamer leaves Straps' `:StrapsRename` unchanged:
+|:StrapsRename| {title} sets the title directly and `:StrapsRename` prompts
+for it.
+
+To find a session by a word in its title from the shell, search the `.meta`
+files. Straps keeps session files in `stdpath("data")/straps/sessions` unless
+its `session_dir` option names another directory. On Linux with the default
+directory and `$XDG_DATA_HOME` unset,
+`grep -l 'lexer.lua' ~/.local/share/nvim/straps/sessions/*.meta` finds the
+sessions whose `.meta` file contains `lexer.lua`.
+
+==============================================================================
+6. AUTOMATIC RENAMES                                     *straps-renamer-auto*
+
+Standalone, automatic renaming is on when the plugin loads, even without
+`setup()`. straps-suite turns it off. Set `auto.enabled = false` to stop
+automatic requests.
+
+The plugin script installs `User StrapsRunStart` and `User StrapsRunEnd`
+autocmds in the augroup `straps_renamer_auto`. With the defaults, a session
+gets a title when its first run starts and again after every third run
+ends.
+
+Manual titles:
+- With `auto.keep_manual` (default true), automatic renames never overwrite
+  a title you typed yourself (|:StrapsRename| {title}, `:StrapsRename`'s
+  prompt, or the rename key in |:StrapsAgents|); only titles that
+  straps-renamer generated are regenerated.
+- |:StrapsRenameAuto| replaces any title, including one you typed.
+- straps-renamer writes `generated_by` and `generated_title` beside `title` in
+  the `.meta` file and keeps the file's other fields (Straps' provider and
+  model pin).
+- A title counts as generated only while it equals `generated_title`, so a
+  title typed after a generated one stays, and the distinction survives a
+  Neovim restart.
+- Clearing a title (an empty answer at `:StrapsRename`'s prompt) re-enables
+  automatic titles.
+- A title you set while a model request is in flight is kept, and the
+  model's reply is dropped.
+
+Counting and failures:
+- Runs that end with reason `blank` or `error` count toward `every_runs`
+  but do not trigger a rename.
+- Subagent sessions (`b:straps_parent` set) are skipped unless
+  `auto.subagents` is true.
+- A first run whose transcript is empty does not use up the `on_start`
+  rename; the next run start tries again. Any other failed `on_start`
+  attempt (no credentials, HTTP error) uses it up, so the failure warns
+  once per session.
+
+                            *b:straps_renamer_runs* *b:straps_renamer_started*
+`b:straps_renamer_runs` holds the per-session run count that the
+`every_runs` check reads. `b:straps_renamer_started` records that the
+`on_start` rename was attempted.
+
+==============================================================================
+7. CONFIGURATION              *straps-renamer-options* *straps-renamer-config*
+
+Every key of `require("straps_renamer").config`
+(`lua/straps_renamer/init.lua`) can be passed to `setup()`. Model names must
+be nonempty strings. Numbers must be finite and at least 1, except
+`auto.every_runs`, which accepts 0.
+
+                                             *straps-renamer-anthropic_model*
+anthropic_model        Default `claude-haiku-4-5-20251001`. Model for the
+                       anthropic provider.
+                                        *straps-renamer-anthropic_max_tokens*
+anthropic_max_tokens   Default 200. `max_tokens` for the Messages request.
+                                                *straps-renamer-openai_model*
+openai_model           Default `gpt-4.1-mini`, a non-reasoning model. Model
+                       for the openai provider.
+                                    *straps-renamer-openai_max_output_tokens*
+openai_max_output_tokens
+                       Default 200. API-key and ChatGPT
+                       `max_output_tokens`; Codex omits it. A truncated
+                       reply is reported as
+                       `response incomplete (max_output_tokens)`.
+                                                 *straps-renamer-codex_model*
+codex_model            Default unset; optional string. Overrides the
+                       inherited OpenAI session model for Codex login. Must
+                       name a model Codex supports.
+                                              *straps-renamer-llamacpp_model*
+llamacpp_model         Default unset; optional string. Set a model the
+                       llama.cpp server supports to override the session
+                       model or to name sessions without a selected model.
+                                           *straps-renamer-max_excerpt_bytes*
+max_excerpt_bytes      Default 12000. Excerpt size cap. Values below 64 are
+                       treated as 64. Longer transcripts keep the head and
+                       tail around a `[...]` marker.
+                                            *straps-renamer-tool_input_bytes*
+tool_input_bytes       Default 160. Per-tool-call input cap in the excerpt.
+                                             *straps-renamer-max_title_chars*
+max_title_chars        Default 80. Title length cap, in characters.
+                                                  *straps-renamer-timeout_ms*
+timeout_ms             Default 30000. Timeout for each asynchronous wait and
+                       curl `--max-time`.
+
+                                                *straps-renamer-auto-options*
+                                                *straps-renamer-auto.enabled*
+auto.enabled           Default true. Master switch for automatic renames.
+                                               *straps-renamer-auto.on_start*
+auto.on_start          Default true. Rename when a session's first run
+                       starts.
+                                             *straps-renamer-auto.every_runs*
+auto.every_runs        Default 3. Rename after every Nth run ends; 0
+                       disables periodic titles. Fractions are floored.
+                                              *straps-renamer-auto.subagents*
+auto.subagents         Default false. Also rename subagent sessions.
+                                            *straps-renamer-auto.keep_manual*
+auto.keep_manual       Default true. Automatic renames leave a title that
+                       straps-renamer did not generate in place.
+                       |:StrapsRenameAuto| ignores this option.
+                                                 *straps-renamer-auto.notify*
+auto.notify            Default true. Report automatic titles at INFO level;
+                       false reports nothing on success. Failures,
+                       including an error raised inside the handler, are
+                       reported at WARN either way.
+
+==============================================================================
+8. PROVIDER                                          *straps-renamer-provider*
+
+The request uses Straps' provider resolver: `vim.b[bufnr].straps_provider`,
+then `config.provider`, then the `:StrapsProvider` preference file, then
+Anthropic. Provider-preference errors stop the rename.
+
+Renamer calls the provider slot's credential function
+(`fn.anthropic_api_key`, `fn.openai_api_key` or `fn.llamacpp_api_key`) and
+uses Straps' URL validation and auth-header construction. Stored keys,
+environment keys, ChatGPT login and Codex login use the same credential
+selection as Straps. Renamer needs no separate credentials.
+
+Endpoints and default models:
+
+anthropic
+        `{base_url}/v1/messages`, non-streaming, no `thinking` block.
+        Default model `claude-haiku-4-5-20251001`.
+openai, API key or ChatGPT login
+        `{openai_base_url}/v1/responses`, non-streaming, `store=false`, no
+        `reasoning` field. Default model `gpt-4.1-mini`.
+openai, Codex login
+        Straps' Codex Responses endpoint, streaming, `store=false`. Uses the
+        session's selected OpenAI model; override it with `codex_model`.
+llamacpp
+        `{llamacpp_base_url}/v1/messages`, non-streaming, optional Bearer
+        key. Uses the session's selected llama.cpp model unless you set
+        `llamacpp_model`.
+
+Renamer does not apply the session's `:StrapsEffort`. Anthropic and
+llama.cpp requests omit thinking. API-key and ChatGPT requests omit
+reasoning; a reasoning model can spend `openai_max_output_tokens` on
+reasoning, so raise that cap or keep a non-reasoning `openai_model`.
+
+Codex requests use `fn.openai_codex_request`, including its account and
+session headers and the lowest supported reasoning level when the model
+entry supplies reasoning metadata. Codex removes `max_output_tokens`. Select
+a Codex-supported session model or set `codex_model`; inheriting a model
+does not establish that Codex supports it. Straps' fallback OpenAI model can
+be absent from the Codex catalog.
+
+Expiring login credentials refresh through Straps without blocking the
+editor. An HTTP 401 triggers one refresh and retry for ChatGPT or Codex
+credentials. API keys are not retried. Each asynchronous wait uses
+`timeout_ms`; a timed-out refresh may still complete in Straps, but Renamer
+ignores its late callback. Login credentials keep Straps' restriction to the
+default OpenAI origin.
+
+==============================================================================
+9. DATA AND PRIVACY             *straps-renamer-data* *straps-renamer-privacy*
+
+Each model rename, from |:StrapsRenameAuto| or an automatic rename, sends an
+excerpt of the session transcript to the session's provider
+(|straps-renamer-provider|). Usage charges may apply; see your provider's
+pricing. Straps' |:StrapsRename| {title} calls no model and sends nothing.
+
+The excerpt holds user and assistant text plus tool names and tool inputs,
+each tool input cut to `tool_input_bytes`. The excerpt is at most
+`max_excerpt_bytes` (default 12000) long. It skips the system prompt, tool
+results and `[straps] ` harness notices. An orphaned tool result that Straps
+has already downgraded to user text is kept, since it is user text by then.
+
+Each request passes your provider key or login token and, with a Codex
+login, the ChatGPT account ID to curl as `-H` arguments, and the curl call
+reads `~/.curlrc`. While a request runs, other local users who can read
+process arguments (`/proc/<pid>/cmdline` on Linux without `hidepid`) can
+read the key. Straps' own provider requests pass
+headers through private temporary files instead.
+
+Standalone, automatic renames are on by default; straps-suite turns them
+off. Set `auto.enabled = false` to stop automatic requests.
+
+==============================================================================
+10. STATUS AND HEALTH CHECK    *straps-renamer-status* *straps-renamer-health*
+
+                                                     *straps_renamer.status()*
+`require("straps_renamer").status()` returns `{ entries, inflight, config }`:
+`entries` is true once the `fn.renamer_*` registry entries are registered,
+`inflight` lists the buffer numbers with a rename request in flight, and
+`config` is the live `config` table.
+
+`:checkhealth straps_renamer` reports registry setup, whether automatic
+renaming is on, requests in progress and curl. It makes no provider request
+and does not test credentials.
+
+Without `setup()`, the `fn.renamer_*` entries register on the first rename.
+Until then, the health check warns that they are not registered and says to
+run `setup()`. The warning does not stop |:StrapsRenameAuto| or automatic
+renames.
+
+==============================================================================
+11. REGISTRY ENTRIES          *straps-renamer-registry* *straps-renamer-tools*
+
+A registry entry is a named Straps definition (a tool, fn or hook) that you
+or the agent can redefine at runtime, for example with `:StrapsEdit`.
+
+straps-renamer defines no agent tools. The three steps of a rename (excerpt,
+prompt, cleanup) are `fn.*` registry entries, so
+|:StrapsEdit| `fn.renamer_prompt` changes the prompt without editing the
+extension's source. Setup preserves user redefinitions.
+
+                                 *fn.renamer_excerpt* *straps-renamer-excerpt*
+fn.renamer_excerpt(bufnr, { max_bytes, tool_input_bytes }) -> string
+        User and assistant text plus tool names and inputs, as described in
+        |straps-renamer-data|.
+
+                                   *fn.renamer_prompt* *straps-renamer-prompt*
+fn.renamer_prompt(excerpt) -> { system, user }
+        Default: `SYSTEM` in `lua/straps_renamer/title.lua`.
+
+                                     *fn.renamer_clean* *straps-renamer-clean*
+fn.renamer_clean(raw, max_chars) -> string|nil
+        Returns the first line that is not empty after the steps below. A
+        line that opens or closes a code fence (starts, after leading
+        whitespace, with ``` or `~~~` and has no second marker) is skipped.
+        Per line:
+        - A leading Markdown heading (`#`), then a bullet (`-`, `*`), then a
+          one- or two-digit list number (`1.`, `2)`) is stripped.
+        - A `Title:` prefix in any letter case is stripped: bare, inside
+          `**`, `__`, `*` or `_`, or inside the emphasis or quotes that wrap
+          the line.
+        - `***`, `**`, `__` or `*` emphasis wrapping the whole multi-word
+          line is stripped when the wrapped text does not contain the same
+          delimiter (`**` for `***`), starts with a letter, digit, quote or
+          opening bracket, and ends with one of those, a closing bracket,
+          `.`, `?` or `!`. (`*.lua files in lua/*` is kept.)
+        - Straight or curly quotes are stripped only as one pair around the
+          whole line.
+        - A Markdown code span (a run of backticks, the text, a run of the
+          same length, with no run of that length inside) is stripped only
+          when it is the whole line. (A line holding the code span
+          `lexer.lua` followed by the words "scan fix" is kept.)
+        - Trailing periods are stripped, whitespace is collapsed and the
+          result is capped at `max_chars`.
+
+vim:tw=78:ts=8:noet:ft=help:norl:
