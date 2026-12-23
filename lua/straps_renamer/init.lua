@@ -9,6 +9,7 @@ M.config = {
   tool_input_bytes = 160,
   max_title_chars = 80,
   timeout_ms = 30000,
+  terminal_title = true,
   auto = {
     enabled = true,
     on_start = true,
@@ -57,6 +58,7 @@ function M.setup(opts)
   ensure_entries()
   M.define_command()
   M.enable_auto()
+  M.enable_terminal_title()
   return M
 end
 
@@ -94,6 +96,48 @@ function M.title_of(path)
   return decoded.title, decoded.generated_by == GENERATED_BY and decoded.generated_title == decoded.title
 end
 
+local primary, previous
+
+local function display_title(title)
+  if not title then
+    if previous then
+      vim.o.titlestring = previous.titlestring
+      vim.o.title = previous.title
+      previous = nil
+    end
+    return
+  end
+  previous = previous or { title = vim.o.title, titlestring = vim.o.titlestring }
+  vim.o.titlestring = title:gsub("%c", " "):gsub("\194[\128-\159]", " "):gsub("%%", "%%%%")
+  vim.o.title = true
+end
+
+local function focus_session()
+  local buf = vim.api.nvim_get_current_buf()
+  local path = session_path(buf)
+  if path and not vim.b[buf].straps_parent then
+    primary = buf
+    local ok, title = pcall(M.title_of, path)
+    display_title(ok and title or nil)
+  end
+end
+
+function M.enable_terminal_title()
+  local group = vim.api.nvim_create_augroup("straps_renamer_terminal_title", { clear = true })
+  if not M.config.terminal_title then
+    primary = nil
+    display_title(nil)
+    return
+  end
+  vim.api.nvim_create_autocmd({ "BufEnter", "WinEnter", "BufFilePost" }, { group = group, callback = focus_session })
+  vim.api.nvim_create_autocmd("BufUnload", { group = group, callback = function(ev)
+    if primary == ev.buf then
+      primary = nil
+      display_title(nil)
+    end
+  end })
+  focus_session()
+end
 local function write_generated_title(path, title)
   local mp = path .. ".meta"
   local meta = {}
@@ -168,7 +212,7 @@ end
 --- transcript to nothing.
 function M.rename(bufnr, cb, opts)
   ensure_entries()
-  bufnr = bufnr or vim.api.nvim_get_current_buf()
+  if not bufnr or bufnr == 0 then bufnr = vim.api.nvim_get_current_buf() end
   local cb_called
   cb, cb_called = once_with_deferred_errors(cb or function() end)
   opts = opts or {}
@@ -220,6 +264,9 @@ function M.rename(bufnr, cb, opts)
     end
     if not write_generated_title(path, title) then
       return fail("could not write the session title for " .. path, failure_level)
+    end
+    if primary == bufnr and session_path(bufnr) == path then
+      pcall(display_title, title)
     end
     refresh_views()
     if opts.quiet ~= "silent" then

@@ -8,3 +8,4 @@ vim.g.loaded_straps_renamer = true
 
 require("straps_renamer").define_command()
 require("straps_renamer").enable_auto()
+require("straps_renamer").enable_terminal_title()

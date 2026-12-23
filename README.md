@@ -13,6 +13,14 @@ The title goes where Straps' `:StrapsRename {title}` puts it, so the resume pick
 
 **straps-renamer sends an excerpt of the session transcript (user and assistant text, tool names and tool inputs) to the session's provider on each `:StrapsRenameAuto` and each automatic rename. Usage charges may apply; see your provider's pricing.** Standalone, automatic renames are on by default; straps-suite turns them off. Set `auto.enabled = false` to stop them. Each request passes your provider key to curl as a command-line argument, which other local users can read while it runs. See `:help straps-renamer-data`.
 
+## Terminal title
+
+**The terminal title follows the last top-level session you focused.** Open a saved session and run `:StrapsRenameAuto`. Compare the terminal title with the title in `:StrapsResume!`. Editing files or visiting a subagent keeps the same title.
+
+Neovim publishes the title through `title` and `titlestring`. Leave Ghostty’s `title` unset to accept changes. Zellij controls how it displays pane titles. The plugin leaves Zellij tab names alone.
+
+Set `terminal_title = false` in `setup()` to opt out. With `auto.enabled = false`, the plugin still displays saved titles without requesting new ones.
+
 ## Requirements
 
 Neovim 0.11 or newer, Straps with a provider login or API key, and curl.

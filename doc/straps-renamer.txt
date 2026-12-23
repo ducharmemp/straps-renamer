@@ -230,6 +230,14 @@ max_title_chars        Default 80. Title length cap, in characters.
 timeout_ms             Default 30000. Timeout for each asynchronous wait and
                        curl `--max-time`.
 
+terminal_title         Default true. Set 'title' and 'titlestring' to show the
+                       last focused top-level session's saved title. Renamer
+                       updates the display when its request succeeds. Focus
+                       the session again to read a manual rename. Files and
+                       subagents keep the current title. Disabling the option,
+                       unloading the session or focusing an untitled session
+                       restores the previous options. Display works with
+                       `auto.enabled = false` and makes no model requests.
                                                 *straps-renamer-auto-options*
                                                 *straps-renamer-auto.enabled*
 auto.enabled           Default true. Master switch for automatic renames.
