@@ -7,11 +7,11 @@ A model titles your sessions, so the resume picker and agent dashboard show what
 straps_renamer: asking anthropic for a title…
 ```
 
-straps-renamer asks the session's provider for 4 to 12 words naming the concrete subject (file names, function names, commands, error strings). Choose a title model with `anthropic_model`, `openai_model`, `codex_model` or `llamacpp_model`. Codex and llama.cpp inherit the session model by default. See `:help straps-renamer-provider` for each provider's defaults.
+straps-renamer asks the session's provider for 4 to 12 words naming the concrete subject (file names, function names, commands, error strings). Standalone, set `anthropic_model`, `openai_model` (API key or ChatGPT login), `codex_model` or `llamacpp_model` for each route you use. Set a model ID or `"session"` to use the session's current model. Without a setting, renamer reports the missing option and sends no title request.
 
 The title goes where Straps' `:StrapsRename {title}` puts it, so the resume picker (`:StrapsResume!`), the agent dashboard (`:StrapsAgents`) and `:StrapsResume<Tab>` show it. Automatic renames leave a title you typed in place; `:StrapsRenameAuto` replaces it.
 
-**straps-renamer sends an excerpt of the session transcript (user and assistant text, tool names and tool inputs) to the session's provider on each `:StrapsRenameAuto` and each automatic rename. Usage charges may apply; see your provider's pricing.** Standalone, automatic renames are on by default; straps-suite turns them off. Set `auto.enabled = false` to stop them. Each request passes your provider key to curl as a command-line argument, which other local users can read while it runs. See `:help straps-renamer-data`.
+**straps-renamer sends an excerpt of the session transcript (user and assistant text, tool names and tool inputs) to the session's provider on each `:StrapsRenameAuto` and each automatic rename. Usage charges may apply; see your provider's pricing.** Automatic renames default to on in standalone installs and straps-suite. Set `auto.enabled = false` to stop them. Each request passes your provider key to curl as a command-line argument, which other local users can read while it runs. See `:help straps-renamer-data`.
 
 ## Terminal title
 
@@ -27,7 +27,7 @@ Neovim 0.11 or newer, Straps with a provider login or API key, and curl.
 
 ## Install
 
-Included in [straps-suite](https://github.com/ducharmemp/straps-suite) as `extensions.renamer`.
+[straps-suite](https://github.com/ducharmemp/straps-suite) supplies title model settings under `extensions.renamer`.
 
 Try it: `nix run github:ducharmemp/straps-renamer#trynix`. `trynix` is a flake package that starts Neovim with Straps and this extension configured. Inside it, run `:StrapsLogin` to enter an Anthropic API key, then `:Straps` to open a session.
 
@@ -35,11 +35,11 @@ Try it: `nix run github:ducharmemp/straps-renamer#trynix`. `trynix` is a flake p
 
 Open a saved session that has at least one exchange and run `:StrapsRenameAuto`. Neovim reports `straps_renamer: asking <provider> for a title…`; when the reply arrives, `:StrapsResume!` lists the session under its new title.
 
-Standalone, straps-renamer also titles each session when its first run starts and after every third run. A run is the agent's work on one message you send, up to its final reply.
+By default, straps-renamer titles each session when its first run starts and after every third run. A run is the agent's work on one message you send, up to its final reply.
 
 ## Standalone install
 
-The plugin file defines the command and the automatic-rename autocmds when Neovim starts, so call `setup()` only to change options.
+The plugin registers its command and autocmds at startup. Configure title models in `setup()` or your plugin manager. The examples use the Anthropic session model.
 
 lazy.nvim:
 
@@ -49,7 +49,7 @@ lazy.nvim:
   lazy = false,
   dependencies = { 'ducharmemp/straps' },
   main = 'straps_renamer',
-  opts = {},
+  opts = { anthropic_model = 'session' },
 }
 ```
 
@@ -63,7 +63,7 @@ vim.pack.add({
   'https://github.com/ducharmemp/straps-renamer',
 })
 require('straps').setup()
-require('straps_renamer').setup()
+require('straps_renamer').setup({ anthropic_model = 'session' })
 ```
 
 Nixvim flake inputs:
@@ -85,7 +85,7 @@ Nixvim configuration:
   ];
   plugins.straps.enable = true;
   plugins.straps-renamer.enable = true;
-  plugins.straps-renamer.settings = { max_title_chars = 60; };
+  plugins.straps-renamer.settings = { anthropic_model = "session"; max_title_chars = 60; };
 }
 ```
 
@@ -103,7 +103,7 @@ See `:help straps-renamer` for every option, the models each provider uses and t
 
 ## Documentation
 
-`:help straps-renamer` covers the commands, automatic renames, options and the model each provider uses. `:checkhealth straps_renamer` checks registration and curl without a provider request.
+`:help straps-renamer` covers the commands, automatic renames, options and the model each provider uses. `:checkhealth straps_renamer` checks registration, title models and curl without a provider request.
 
 ## Development
 

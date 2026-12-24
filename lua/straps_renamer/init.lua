@@ -1,10 +1,6 @@
 local M = {}
 
 M.config = {
-  anthropic_model = "claude-haiku-4-5-20251001",
-  anthropic_max_tokens = 200,
-  openai_model = "gpt-4.1-mini",
-  openai_max_output_tokens = 200,
   max_excerpt_bytes = 12000,
   tool_input_bytes = 160,
   max_title_chars = 80,
@@ -38,9 +34,10 @@ function M.setup(opts)
   local function validate(options, defaults, prefix)
     for key, value in pairs(options) do
       local name = prefix .. tostring(key)
-      local optional_model = name == "codex_model" or name == "llamacpp_model"
-      local expected = optional_model and "string" or type(defaults[key])
-      assert(defaults[key] ~= nil or optional_model, "straps_renamer: unknown option " .. name)
+      local optional_model = name == "anthropic_model" or name == "openai_model" or name == "codex_model" or name == "llamacpp_model"
+      local optional_limit = name == "anthropic_max_tokens" or name == "openai_max_output_tokens"
+      local expected = optional_model and "string" or optional_limit and "number" or type(defaults[key])
+      assert(defaults[key] ~= nil or optional_model or optional_limit, "straps_renamer: unknown option " .. name)
       assert(type(value) == expected, "straps_renamer: invalid type for " .. name)
       if type(value) == "table" then
         validate(value, defaults[key], name .. ".")
@@ -49,7 +46,7 @@ function M.setup(opts)
         assert(value == value and value < math.huge and value >= minimum,
           "straps_renamer: " .. name .. " must be finite and >= " .. minimum)
       elseif type(value) == "string" then
-        assert(value ~= "", "straps_renamer: " .. name .. " must be nonempty")
+        assert(value:find("%S"), "straps_renamer: " .. name .. " must be nonempty")
       end
     end
   end

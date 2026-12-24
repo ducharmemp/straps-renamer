@@ -25,7 +25,7 @@
       mkTrynix = pkgs: pkgs.wrapNeovimUnstable pkgs.neovim-unwrapped {
         plugins = [ straps.packages.${pkgs.stdenv.hostPlatform.system}.default (mkRenamer pkgs) ];
         waylandSupport = false;
-        luaRcContent = ''require("straps").setup({}) require("straps_renamer").setup({})'';
+        luaRcContent = ''require("straps").setup({}) require("straps_renamer").setup({ anthropic_model = "session" })'';
         wrapperArgs = [ "--prefix" "PATH" ":" (nixpkgs.lib.makeBinPath [ pkgs.curl pkgs.ripgrep ]) ];
       };
     in
@@ -63,8 +63,8 @@
                 type = with lib.types; attrsOf anything;
                 default = { };
                 example = {
-                  anthropic_model = "claude-haiku-4-5-20251001";
-                  openai_model = "gpt-4.1-mini";
+                  anthropic_model = "session";
+                  openai_model = "session";
                   max_title_chars = 60;
                 };
                 description = ''

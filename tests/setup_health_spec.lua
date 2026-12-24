@@ -29,6 +29,14 @@ it('reports all three registry entries without requesting a title', function()
   assert.same({}, plugin.status().inflight)
 end)
 
+it('lists the title model of each route', function()
+  plugin.config.openai_model = 'titles'
+  local reports = health_reports({})
+  plugin.config.openai_model = nil
+  assert.is_true(vim.tbl_contains(reports, 'info:openai_model: titles'), vim.inspect(reports))
+  assert.is_true(vim.tbl_contains(reports, 'info:codex_model: unset; titles are unavailable on this route'), vim.inspect(reports))
+end)
+
 it('names each registry entry that is missing', function()
   local reports = health_reports({ ['fn.renamer_excerpt'] = true })
   local expected = 'warn:registry entries not registered: fn.renamer_prompt, fn.renamer_clean; run setup()'

@@ -1,4 +1,5 @@
 local M = {}
+local TITLE_TOKENS = 256
 
 local function straps_config()
   return require("straps").config or {}
@@ -9,11 +10,17 @@ function M.provider_for(bufnr)
   return provider, err
 end
 
+local function cut_off(option, tokens)
+  return require("straps.short_request").cut_off(tokens) .. "; set straps_renamer " .. option .. " to a higher limit"
+end
+
 local function response_text(decoded)
   if decoded.status == "incomplete" then
     local details = type(decoded.incomplete_details) == "table" and decoded.incomplete_details or {}
-    return nil, "response incomplete (" .. tostring(details.reason or "no reason given")
-      .. "); raise openai_max_output_tokens, or pick a non-reasoning openai_model"
+    if details.reason == "max_output_tokens" then
+      return nil, cut_off("openai_max_output_tokens", tonumber(decoded.max_output_tokens))
+    end
+    return nil, "response incomplete (" .. tostring(details.reason or "no reason given") .. ")"
   end
   if decoded.status == "failed" then
     return nil, "response failed: " .. tostring(type(decoded.error) == "table" and decoded.error.message or "no reason given")
@@ -69,38 +76,43 @@ local function specification(provider, cfg, prompt, ctx, key, source, account, b
   local providers = require("straps.provider")
   local registry = require("straps.registry")
   local config = straps_config()
+  local option = (source == "codex" and "codex" or provider) .. "_model"
+  local model = cfg[option]
+  if model == "session" then
+    local err
+    model, err = providers.resolve_model(provider, ctx.bufnr, config)
+    if err then error(err, 0) end
+    if not model then error("the session has no " .. provider .. " model; choose one with :StrapsModel or set straps_renamer " .. option, 0) end
+  end
+  if type(model) ~= "string" or not model:find("%S") then
+    error("no model configured for " .. provider .. "; set straps_renamer " .. option .. " to a model ID or 'session'", 0)
+  end
   local headers = providers.auth_headers(provider, key)
+  local short, entry = require("straps.short_request"), providers.model_entry(provider, model, config)
+  local limit, effort = short.output_tokens(entry, TITLE_TOKENS), short.effort(provider, entry)
   if provider == "openai" then
-    local body = { model = cfg.openai_model, max_output_tokens = cfg.openai_max_output_tokens,
+    local body = { model = model, max_output_tokens = cfg.openai_max_output_tokens or limit,
       instructions = prompt.system, input = prompt.user, store = false }
     local url = base .. "/v1/responses"
     if source == "codex" then
-      local model, model_err = cfg.codex_model, nil
-      if model == nil then model, model_err = providers.resolve_model("openai", ctx.bufnr, config) end
-      if model_err then error(model_err, 0) end
-      if type(model) ~= "string" or model == "" then error("no model configured for codex", 0) end
-      body.model = model
       body.input = { { role = "user", content = prompt.user } }
       ctx.codex_entry = providers.model_entry("openai", body.model, config)
       local extra
       url, extra = registry.call("fn.openai_codex_request", body, ctx, account)
       vim.list_extend(headers, extra)
+    elseif effort then
+      body.reasoning = { effort = effort }
     end
     return { url = url, headers = headers, body = body, stream = source == "codex", extract = response_text }
   end
-  local model, model_err = cfg.anthropic_model, nil
-  if provider == "llamacpp" then
-    model = cfg.llamacpp_model
-    if model == nil then model, model_err = providers.resolve_model(provider, ctx.bufnr, config) end
-  end
-  if model_err then error(model_err, 0) end
-  if type(model) ~= "string" or model == "" then error("no model configured for " .. provider, 0) end
   vim.list_extend(headers, { "-H", "anthropic-version: 2023-06-01" })
+  limit = cfg.anthropic_max_tokens or limit
   return {
     url = base .. "/v1/messages", headers = headers,
-    body = { model = model, max_tokens = cfg.anthropic_max_tokens, system = prompt.system,
+    body = { model = model, max_tokens = limit, system = prompt.system, output_config = effort and { effort = effort } or nil,
       messages = { { role = "user", content = prompt.user } } },
     extract = function(decoded)
+      if decoded.stop_reason == "max_tokens" then return nil, cut_off("anthropic_max_tokens", limit) end
       for _, block in ipairs(type(decoded.content) == "table" and decoded.content or {}) do
         if type(block) == "table" and block.type == "text" and type(block.text) == "string" then return block.text end
       end

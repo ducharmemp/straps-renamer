@@ -23,7 +23,7 @@ CONTENTS                                             *straps-renamer-contents*
 1. INTRODUCTION           *straps-renamer-introduction* *straps-renamer-intro*
 
 |:StrapsRenameAuto| asks the session's provider for a title
-(|straps-renamer-provider| lists the default models) and stores it as the
+(|straps-renamer-provider| lists the model options) and stores it as the
 session's durable title, in the same `<session>.straps.meta` file that
 Straps' own |:StrapsRename| {title} writes. The same rename runs on its own
 when a session's first run starts and after every third run by default
@@ -44,8 +44,8 @@ function names, commands, error strings), with identifiers kept as written.
 3. INSTALLATION                *straps-renamer-setup* *straps-renamer-install*
 
 straps-suite (https://github.com/ducharmemp/straps-suite) includes this
-extension as `extensions.renamer` (|straps-suite-renamer|) and turns
-automatic renames off (`renamer = { auto = { enabled = false } }`). Under
+extension as `extensions.renamer`. The suite supplies title models and
+turns on automatic renames by default (|straps-suite-renamer|). Under
 straps-suite, the suite's `prepare()` stops this plugin's script from
 installing the command and autocmds, and the suite's `setup()` registers
 them with its settings.
@@ -55,9 +55,9 @@ extension configured: >sh
     nix run github:ducharmemp/straps-renamer#trynix
 <
 The plugin script (`plugin/straps_renamer.lua`) defines |:StrapsRenameAuto|
-and installs the automatic-rename autocmds when the plugin loads, so a
-standalone install works without `setup()`. Call `setup()` to change
-options.
+and installs the automatic-rename autocmds when the plugin loads. Set a
+model for each route you use in `setup()` (|straps-renamer-provider|).
+The examples use the Anthropic session model.
 
 lazy.nvim: >lua
     {
@@ -65,7 +65,7 @@ lazy.nvim: >lua
       lazy = false,
       dependencies = { 'ducharmemp/straps' },
       main = 'straps_renamer',
-      opts = {},
+      opts = { anthropic_model = 'session' },
     }
 <
 Keep your Straps spec with its `setup()` call; lazy.nvim runs it before this
@@ -77,12 +77,12 @@ vim.pack (requires Neovim 0.12): >lua
       'https://github.com/ducharmemp/straps-renamer',
     })
     require('straps').setup()
-    require('straps_renamer').setup()
+    require('straps_renamer').setup({ anthropic_model = 'session' })
 <
 Any other plugin manager: put the plugin on 'runtimepath' after Straps and
 call: >lua
     require("straps").setup()
-    require("straps_renamer").setup({})
+    require("straps_renamer").setup({ anthropic_model = "session" })
 <
 Nixvim flake inputs: >nix
     {
@@ -98,7 +98,7 @@ Nixvim configuration: >nix
       ];
       plugins.straps.enable = true;
       plugins.straps-renamer.enable = true;
-      plugins.straps-renamer.settings = { max_title_chars = 60; };
+      plugins.straps-renamer.settings = { anthropic_model = "session"; };
     }
 <
 `setup(opts)` returns the module. Setup rejects unknown keys, invalid types,
@@ -147,9 +147,8 @@ sessions whose `.meta` file contains `lexer.lua`.
 ==============================================================================
 6. AUTOMATIC RENAMES                                     *straps-renamer-auto*
 
-Standalone, automatic renaming is on when the plugin loads, even without
-`setup()`. straps-suite turns it off. Set `auto.enabled = false` to stop
-automatic requests.
+Standalone installs and straps-suite enable automatic renames by default.
+Set `auto.enabled = false` to stop automatic requests.
 
 The plugin script installs `User StrapsRunStart` and `User StrapsRunEnd`
 autocmds in the augroup `straps_renamer_auto`. With the defaults, a session
@@ -197,27 +196,24 @@ be nonempty strings. Numbers must be finite and at least 1, except
 `auto.every_runs`, which accepts 0.
 
                                              *straps-renamer-anthropic_model*
-anthropic_model        Default `claude-haiku-4-5-20251001`. Model for the
-                       anthropic provider.
+anthropic_model        Unset. Anthropic model ID or `"session"`.
                                         *straps-renamer-anthropic_max_tokens*
-anthropic_max_tokens   Default 200. `max_tokens` for the Messages request.
+anthropic_max_tokens   Unset. Replaces the `max_tokens` that Renamer sends,
+                       which is 256 for the title plus room for thinking;
+                       see |straps-short-request|. A reply that reaches the
+                       limit sets no title, and the error names this option.
+                       llama.cpp requests use it too.
                                                 *straps-renamer-openai_model*
-openai_model           Default `gpt-4.1-mini`, a non-reasoning model. Model
-                       for the openai provider.
+openai_model           Unset. Model ID or `"session"` for API keys and
+                       ChatGPT login.
                                     *straps-renamer-openai_max_output_tokens*
 openai_max_output_tokens
-                       Default 200. API-key and ChatGPT
-                       `max_output_tokens`; Codex omits it. A truncated
-                       reply is reported as
-                       `response incomplete (max_output_tokens)`.
+                       Unset. Replaces `max_output_tokens` for API-key and
+                       ChatGPT requests in the same way. Codex omits it.
                                                  *straps-renamer-codex_model*
-codex_model            Default unset; optional string. Overrides the
-                       inherited OpenAI session model for Codex login. Must
-                       name a model Codex supports.
+codex_model            Unset. Codex model ID or `"session"` for Codex login.
                                               *straps-renamer-llamacpp_model*
-llamacpp_model         Default unset; optional string. Set a model the
-                       llama.cpp server supports to override the session
-                       model or to name sessions without a selected model.
+llamacpp_model         Unset. Model ID or `"session"` for llama.cpp.
                                            *straps-renamer-max_excerpt_bytes*
 max_excerpt_bytes      Default 12000. Excerpt size cap. Values below 64 are
                        treated as 64. Longer transcripts keep the head and
@@ -272,26 +268,29 @@ uses Straps' URL validation and auth-header construction. Stored keys,
 environment keys, ChatGPT login and Codex login use the same credential
 selection as Straps. Renamer needs no separate credentials.
 
-Endpoints and default models:
+Set each route's option to a model ID or `"session"`. With `"session"`,
+renamer asks Straps for the session's current model on each request.
+If the option is missing, renamer reports its name and sends no title
+request. Standalone installs have no default title models.
 
 anthropic
         `{base_url}/v1/messages`, non-streaming, no `thinking` block.
-        Default model `claude-haiku-4-5-20251001`.
+        Set `anthropic_model`.
 openai, API key or ChatGPT login
         `{openai_base_url}/v1/responses`, non-streaming, `store=false`, no
-        `reasoning` field. Default model `gpt-4.1-mini`.
+        `reasoning` field. Set `openai_model`.
 openai, Codex login
-        Straps' Codex Responses endpoint, streaming, `store=false`. Uses the
-        session's selected OpenAI model; override it with `codex_model`.
+        Straps' Codex Responses endpoint, streaming, `store=false`.
+        Set `codex_model`.
 llamacpp
         `{llamacpp_base_url}/v1/messages`, non-streaming, optional Bearer
-        key. Uses the session's selected llama.cpp model unless you set
-        `llamacpp_model`.
+        key. Set `llamacpp_model`.
 
-Renamer does not apply the session's `:StrapsEffort`. Anthropic and
-llama.cpp requests omit thinking. API-key and ChatGPT requests omit
-reasoning; a reasoning model can spend `openai_max_output_tokens` on
-reasoning, so raise that cap or keep a non-reasoning `openai_model`.
+Renamer does not apply the session's `:StrapsEffort`. It asks for low effort
+when the model's entry shows that the model accepts it; see
+|straps-short-request|. Anthropic and llama.cpp requests omit the `thinking`
+field, and some models then think by default. Thinking counts toward the
+output limit.
 
 Codex requests use `fn.openai_codex_request`, including its account and
 session headers and the lowest supported reasoning level when the model
@@ -328,8 +327,8 @@ process arguments (`/proc/<pid>/cmdline` on Linux without `hidepid`) can
 read the key. Straps' own provider requests pass
 headers through private temporary files instead.
 
-Standalone, automatic renames are on by default; straps-suite turns them
-off. Set `auto.enabled = false` to stop automatic requests.
+Standalone installs and straps-suite enable automatic renames by default.
+Set `auto.enabled = false` to stop automatic requests.
 
 ==============================================================================
 10. STATUS AND HEALTH CHECK    *straps-renamer-status* *straps-renamer-health*
@@ -341,8 +340,8 @@ off. Set `auto.enabled = false` to stop automatic requests.
 `config` is the live `config` table.
 
 `:checkhealth straps_renamer` reports registry setup, whether automatic
-renaming is on, requests in progress and curl. It makes no provider request
-and does not test credentials.
+renaming is on, the title model of each route, requests in progress and curl.
+It makes no provider request and does not test credentials.
 
 Without `setup()`, the `fn.renamer_*` entries register on the first rename.
 Until then, the health check warns that they are not registered and says to

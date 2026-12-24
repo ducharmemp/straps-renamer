@@ -95,7 +95,7 @@ describe("renamer synthetic authentication", function()
     straps.config.base_url, straps.config.openai_base_url, straps.config.llamacpp_base_url = nil, nil, nil
     straps.config.provider, straps.config.openai_model, straps.config.llamacpp_model = nil, nil, nil
     cfg = { anthropic_model = "synthetic-haiku", anthropic_max_tokens = 200, openai_model = "synthetic-mini",
-      openai_max_output_tokens = 201, timeout_ms = 1000 }
+      codex_model = "session", llamacpp_model = "session", openai_max_output_tokens = 201, timeout_ms = 1000 }
     calls, replies, held, buffers, before_reply = {}, {}, {}, {}, nil
     vim.notify = function() end
     vim.system = function(argv, opts, cb)
@@ -122,6 +122,50 @@ describe("renamer synthetic authentication", function()
     print(("auth assertions checked=%d counterfactuals rejected=%d enabled=%s"):format(checked, counterfactuals, tostring(mutate)))
   end)
 
+  for _, route in ipairs({ "anthropic", "openai", "codex", "llamacpp" }) do
+    local provider = route == "codex" and "openai" or route
+    local option = route .. "_model"
+    it("requires " .. option .. " before sending a title request", function()
+      if route == "codex" then credential("codex") end
+      equal(nil, require("straps_renamer").config[option])
+      cfg[option] = nil
+      local buf = session()
+      vim.b[buf][require("straps.provider").provider_slot(provider).buf_model_var] = "synthetic-pinned"
+      local out = send(provider, buf)
+      contains(option, out.err)
+      contains("session", out.err)
+      equal(0, #calls)
+    end)
+
+    it("resolves " .. option .. " from the session on each request", function()
+      if route == "codex" then credential("codex") end
+      cfg[option] = "session"
+      local buf = session()
+      for i = 1, 2 do
+        local id = "synthetic-" .. i
+        vim.b[buf][require("straps.provider").provider_slot(provider).buf_model_var] = id
+        send(provider, buf)
+        local body = vim.json.decode(calls[i].stdin)
+        equal(id, body.model)
+        equal(nil, body.reasoning)
+        equal(nil, body.thinking)
+      end
+    end)
+  end
+
+  it("uses the lowest supported Codex effort without an output cap", function()
+    credential("codex")
+    cfg.codex_model = "synthetic-reasoning"
+    local providers = require("straps.provider")
+    local original = providers.model_entry
+    providers.model_entry = function() return { reasoning = true, supported_reasoning_levels = { "high", "low" } } end
+    local ok, out = pcall(send, "openai", session())
+    providers.model_entry = original
+    equal(true, ok)
+    local body = vim.json.decode(calls[1].stdin)
+    equal("low", body.reasoning.effort)
+    equal(nil, body.max_output_tokens)
+  end)
   it("uses the Anthropic slot without the removed alias and prefers a stored key", function()
     equal(nil, registry.get("fn.api_key"))
     registry.call("fn.api_key_store", "anthropic", "synthetic-anthropic-stored")
@@ -330,7 +374,7 @@ describe("renamer synthetic authentication", function()
     vim.b[buf].straps_llamacpp_model = "synthetic-session-model"
     check(title_model() == "synthetic-title-model")
     check(vim.b[buf].straps_llamacpp_model == "synthetic-session-model")
-    cfg.llamacpp_model = nil
+    cfg.llamacpp_model = "session"
     check(title_model() == "synthetic-session-model")
   end)
   it("supports llama without a key and uses the resolved server model", function()
@@ -351,7 +395,7 @@ describe("renamer synthetic authentication", function()
   it("refuses llama without a resolved model before spawning", function()
     local out = send("llamacpp", session())
     equal(nil, out.text)
-    contains("no model configured", out.err)
+    contains("the session has no llamacpp model; choose one with :StrapsModel or set straps_renamer llamacpp_model", out.err)
     equal(0, #calls)
   end)
 

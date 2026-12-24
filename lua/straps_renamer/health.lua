@@ -17,6 +17,9 @@ function M.check()
   end
   local status = require("straps_renamer").status()
   vim.health.info("automatic renaming enabled: " .. tostring(status.config.auto.enabled))
+  for _, route in ipairs({ "anthropic", "openai", "codex", "llamacpp" }) do
+    vim.health.info(route .. "_model: " .. (status.config[route .. "_model"] or "unset; titles are unavailable on this route"))
+  end
   vim.health.info("requests in progress: " .. #status.inflight)
   if vim.fn.executable("curl") == 1 then vim.health.ok("curl available")
   else vim.health.error("curl is required for title requests") end

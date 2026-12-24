@@ -98,6 +98,7 @@ describe("plugin file", function()
     assert.is_false(pcall(vim.api.nvim_get_autocmds, { group = "straps_renamer" }))
   end)
 end)
+step(function() renamer.setup({ anthropic_model = "synthetic-a" }) end)
 
 describe("on_start", function()
   it("renames on the first StrapsRunStart only", function()

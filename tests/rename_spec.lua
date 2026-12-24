@@ -23,7 +23,7 @@ local registry = require("straps.registry")
 
 vim.g.loaded_straps = nil
 vim.cmd("source " .. vim.fn.fnameescape(H.straps_root .. "/plugin/straps.lua"))
-local renamer = require("straps_renamer").setup({ timeout_ms = 5000 })
+local renamer = require("straps_renamer").setup({ timeout_ms = 5000, anthropic_model = "synthetic-a", openai_model = "synthetic-o" })
 
 local tmp = vim.fn.tempname()
 vim.fn.mkdir(tmp .. "/ok", "p")
@@ -41,10 +41,14 @@ cat > "$D/body.$N"
 echo "STRAPS_HTTP_STATUS:200" >&2
 if grep -q 'trigger-incomplete' "$D/body.$N"; then
   printf '%%s' '{"id":"resp_2","object":"response","status":"incomplete","incomplete_details":{"reason":"max_output_tokens"},"output":[{"type":"reasoning","id":"rs_2","summary":[]}]}'
+elif grep -q 'trigger-thinking-limit' "$D/body.$N"; then
+  printf '%%s' '{"id":"msg_2","type":"message","role":"assistant","content":[{"type":"thinking","thinking":"","signature":"s"}],"stop_reason":"max_tokens"}'
+elif grep -q 'trigger-cut-title' "$D/body.$N"; then
+  printf '%%s' '{"id":"msg_3","type":"message","role":"assistant","content":[{"type":"text","text":"Fix the lexer in par"}],"stop_reason":"max_tokens"}'
 elif grep -q '"input"' "$D/body.$N"; then
   printf '%%s' '{"id":"resp_1","object":"response","output":[{"type":"reasoning","id":"rs_1","summary":[]},{"type":"message","id":"msg_1","role":"assistant","content":[{"type":"output_text","text":"  \"openai title for lexer.lua rename.\"\n"}]}]}'
 else
-  printf '%%s' '{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"text","text":"Title: anthropic title for lexer.lua rename"}],"stop_reason":"end_turn"}'
+  printf '%%s' '{"id":"msg_1","type":"message","role":"assistant","content":[{"type":"thinking","thinking":"","signature":"s"},{"type":"text","text":"Title: anthropic title for lexer.lua rename"}],"stop_reason":"end_turn"}'
 fi
 ]]):format(tmp))
 
@@ -120,14 +124,14 @@ describe("renamer.rename over Anthropic", function()
     assert.equals("anthropic title for lexer.lua rename", state.session_summary(path))
   end)
 
-  it("posts a non-streaming Messages request with the default Anthropic model and the excerpt", function()
+  it("posts a non-streaming Messages request with the configured Anthropic model and the excerpt", function()
     local argv = read_argv(1)
     assert.is_not_nil(argv:find("http://renamer-fake.invalid/v1/messages", 1, true))
     assert.is_not_nil(argv:find("x-api-key: test-anthropic-key", 1, true))
     assert.is_not_nil(argv:find("anthropic-version: 2023-06-01", 1, true))
     local body = read_body(1)
-    assert.equals("claude-haiku-4-5-20251001", body.model)
-    assert.equals(200, body.max_tokens)
+    assert.equals("synthetic-a", body.model)
+    assert.equals(8448, body.max_tokens)
     assert.is_nil(body.stream)
     assert.is_nil(body.thinking)
     assert.is_nil(body.output_config)
@@ -165,8 +169,8 @@ describe("renamer.rename over OpenAI", function()
     assert.is_not_nil(argv:find("http://renamer-fake-oai.invalid/v1/responses", 1, true))
     assert.is_not_nil(argv:find("Authorization: Bearer test-openai-key", 1, true))
     local body = read_body(2)
-    assert.equals("gpt-4.1-mini", body.model)
-    assert.equals(200, body.max_output_tokens)
+    assert.equals("synthetic-o", body.model)
+    assert.equals(8448, body.max_output_tokens)
     assert.is_nil(body.reasoning)
     assert.equals(false, body.store)
     assert.is_nil(body.stream)
@@ -293,6 +297,35 @@ describe("provider_for", function()
   end)
 end)
 
+describe("output limit options", function()
+  it("are unset by default, accept a number and refuse a string", function()
+    assert.is_nil(renamer.config.anthropic_max_tokens)
+    assert.is_nil(renamer.config.openai_max_output_tokens)
+    for _, option in ipairs({ "anthropic_max_tokens", "openai_max_output_tokens" }) do
+      assert.equals(300, renamer.setup({ [option] = 300 }).config[option])
+      assert.is_false(pcall(renamer.setup, { [option] = "300" }))
+      renamer.config[option] = nil
+    end
+  end)
+end)
+
+describe("a model that thinks", function()
+  for provider, case in pairs({ anthropic = { "models", { thinking = "adaptive" }, "synthetic-a", "output_config" },
+    openai = { "openai_models", { reasoning = true }, "synthetic-o", "reasoning" } }) do
+    it("gets low effort over " .. provider, function()
+      vim.env.PATH = tmp .. "/ok:" .. real_path
+      local saved = straps.config[case[1]]
+      straps.config[case[1]] = { vim.tbl_extend("force", { id = case[3] }, case[2]) }
+      local bufnr = new_session("title a model that thinks")
+      vim.b[bufnr].straps_provider = provider
+      local title, err = rename_sync(bufnr)
+      straps.config[case[1]] = saved
+      assert.is_not_nil(title, err)
+      assert.same({ effort = "low" }, read_body(tonumber(vim.fn.readfile(tmp .. "/n")[1]))[case[4]])
+    end)
+  end
+end)
+
 describe("OpenAI incomplete response", function()
   it("names the truncation reason instead of a missing text item", function()
     vim.env.PATH = tmp .. "/ok:" .. real_path
@@ -300,9 +333,21 @@ describe("OpenAI incomplete response", function()
     vim.b[bufnr].straps_provider = "openai"
     local title, err = rename_sync(bufnr)
     assert.is_nil(title)
-    assert.is_not_nil(err:find("response incomplete (max_output_tokens)", 1, true), err)
-    assert.is_not_nil(err:find("openai_max_output_tokens", 1, true), err)
+    assert.is_not_nil(err:find("the model reached its output limit before it finished; set straps_renamer openai_max_output_tokens to a higher limit", 1, true), err)
   end)
+end)
+
+describe("Anthropic thinking", function()
+  for reply, trigger in pairs({ ["only thinking"] = "trigger-thinking-limit", ["a cut title"] = "trigger-cut-title" }) do
+    it("names the option to raise when the output limit leaves " .. reply, function()
+      vim.env.PATH = tmp .. "/ok:" .. real_path
+      local bufnr = new_session(trigger)
+      vim.b[bufnr].straps_provider = "anthropic"
+      local title, err = rename_sync(bufnr)
+      assert.is_nil(title)
+      assert.is_not_nil(err:find("the model reached its output limit of 8448 tokens before it finished; set straps_renamer anthropic_max_tokens to a higher limit", 1, true), err)
+    end)
+  end
 end)
 
 describe("timeout_ms", function()
