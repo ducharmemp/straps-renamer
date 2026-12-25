@@ -186,10 +186,12 @@ describe("renamer synthetic authentication", function()
 
   it("trims environment keys and prefers stored OpenAI keys", function()
     vim.env.OPENAI_API_KEY = "  synthetic-env-trimmed  \n"
-    send()
+    equal("synthetic title", send().text)
+    equal(nil, vim.json.decode(calls[1].stdin).stream)
     equal("Bearer synthetic-env-trimmed", header(calls[1], "authorization"))
     registry.call("fn.api_key_store", "openai", "synthetic-stored")
-    send()
+    equal("synthetic title", send().text)
+    equal(nil, vim.json.decode(calls[2].stdin).stream)
     equal("Bearer synthetic-stored", header(calls[2], "authorization"))
     local body = vim.json.decode(calls[2].stdin)
     equal("synthetic-mini", body.model)
@@ -202,12 +204,18 @@ describe("renamer synthetic authentication", function()
     registry.call("fn.api_key_store", "openai", "synthetic-stored")
     credential("codex")
     credential("oauth")
+    replies[1] = result(terminal("synthetic title"))
+    local saved = straps.config.openai_models
+    straps.config.openai_models = { { id = cfg.openai_model, reasoning = true } }
     local out = send()
+    straps.config.openai_models = saved
     equal("synthetic title", out.text)
     equal("https://api.openai.com/v1/responses", calls[1].argv[7])
     equal("Bearer synthetic-oauth", header(calls[1], "authorization"))
     equal(nil, header(calls[1], "chatgpt-account-id"))
     local body = vim.json.decode(calls[1].stdin)
+    equal(true, body.stream)
+    equal({ effort = "low" }, body.reasoning)
     equal("synthetic-mini", body.model)
     equal("synthetic instructions", body.instructions)
     equal({ { role = "user", content = "synthetic prompt" } }, body.input)
@@ -261,7 +269,7 @@ describe("renamer synthetic authentication", function()
       local token = { access_token = kind == "codex" and jwt("fresh-account") or "synthetic-fresh-oauth",
         refresh_token = "synthetic-fresh-refresh", expires_in = 3600, scope = oauth.DIRECT_TOKEN_SCOPE }
       replies[1] = { code = 0, stdout = vim.json.encode(token) .. "\nSTRAPS_HTTP_STATUS:200\n", stderr = "" }
-      replies[2] = result(kind == "codex" and terminal("fresh title") or response("fresh title"))
+      replies[2] = result(terminal("fresh title"))
       local out = send()
       equal("fresh title", out.text)
       equal(2, #calls)
@@ -298,6 +306,19 @@ describe("renamer synthetic authentication", function()
     end)
   end
 
+  it("streams the OAuth title after a 401 refresh", function()
+    credential("oauth")
+    local token = { access_token = "synthetic-retry-oauth", refresh_token = "synthetic-fresh-refresh",
+      expires_in = 3600, scope = oauth.DIRECT_TOKEN_SCOPE }
+    replies[1] = result({}, 401)
+    replies[2] = { code = 0, stdout = vim.json.encode(token) .. "\nSTRAPS_HTTP_STATUS:200\n", stderr = "" }
+    replies[3] = result(terminal("retry title"))
+    local out = send()
+    equal(true, vim.json.decode(calls[1].stdin).stream)
+    equal(true, vim.json.decode(calls[3].stdin).stream)
+    equal("retry title", out.text)
+    equal(1, out.count)
+  end)
   for _, key in ipairs({ "bad key", "bad\nkey", "badékey", "   " }) do
     it("refuses invalid key " .. vim.inspect(key) .. " before spawning", function()
       vim.env.OPENAI_API_KEY = key
@@ -314,7 +335,7 @@ describe("renamer synthetic authentication", function()
       local token = { access_token = kind == "codex" and jwt("pinned-account") or "synthetic-pinned-oauth",
         refresh_token = "synthetic-refresh", expires_in = 3600, scope = oauth.DIRECT_TOKEN_SCOPE }
       replies[1] = { code = 0, stdout = vim.json.encode(token) .. "\nSTRAPS_HTTP_STATUS:200\n", stderr = "" }
-      replies[2] = result(kind == "codex" and terminal("pinned") or response("pinned"))
+      replies[2] = result(terminal("pinned"))
       before_reply = function(n)
         if n == 1 then straps.config.openai_base_url = "https://synthetic-attacker.invalid" end
       end
@@ -407,27 +428,29 @@ describe("renamer synthetic authentication", function()
     { "delta fallback", event("response.output_text.delta", { delta = "delta " })
       .. event("response.output_text.delta", { delta = "title" }) .. event("response.done", { response = {} }), "delta title" },
     { "ignores trailing events", terminal("finished") .. "data: broken\n\n" .. event("error"), "finished" },
-    { "error", event("error"), nil, "Codex response failed" },
-    { "failed", event("response.failed"), nil, "Codex response failed" },
+    { "error", event("error"), nil, "OpenAI response failed" },
+    { "failed", event("response.failed"), nil, "OpenAI response failed" },
     { "incomplete", event("response.done", { response = { status = "incomplete" } }), nil, "response incomplete" },
     { "incomplete event", event("response.incomplete", { response = { status = "incomplete" } }), nil, "response incomplete" },
     { "failed terminal", event("response.done", { response = { status = "failed", error = { message = "denied" } } }),
       nil, "response failed: denied" },
-    { "malformed JSON", "data: {broken\n\n", nil, "malformed Codex event" },
-    { "malformed delta", event("response.output_text.delta", { delta = 42 }), nil, "malformed Codex text delta" },
-    { "malformed terminal", event("response.done"), nil, "malformed Codex terminal response" },
+    { "malformed JSON", "data: {broken\n\n", nil, "malformed OpenAI event" },
+    { "malformed delta", event("response.output_text.delta", { delta = 42 }), nil, "malformed OpenAI text delta" },
+    { "malformed terminal", event("response.done"), nil, "malformed OpenAI terminal response" },
     { "missing terminal", event("response.output_text.delta", { delta = "unfinished" }), nil, "without a terminal" },
     { "terminal missing text", event("response.done", { response = {} }), nil, "no output_text" },
   }
-  for _, case in ipairs(streams) do
-    it("parses Codex " .. case[1], function()
-      credential("codex")
-      replies[1] = result(case[2])
-      local out = send()
-      equal(case[3], out.text)
-      if case[4] then contains(case[4], out.err) else equal(nil, out.err) end
-      equal(1, out.count)
-    end)
+  for _, kind in ipairs({ "oauth", "codex" }) do
+    for _, case in ipairs(streams) do
+      it("parses " .. kind .. " " .. case[1], function()
+        credential(kind)
+        replies[1] = result(case[2])
+        local out = send()
+        equal(case[3], out.text)
+        if case[4] then contains(case[4], out.err) else equal(nil, out.err) end
+        equal(1, out.count)
+      end)
+    end
   end
 
   for _, provider in ipairs({ "openai", "llamacpp" }) do

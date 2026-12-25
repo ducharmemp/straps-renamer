@@ -277,8 +277,9 @@ anthropic
         `{base_url}/v1/messages`, non-streaming, no `thinking` block.
         Set `anthropic_model`.
 openai, API key or ChatGPT login
-        `{openai_base_url}/v1/responses`, non-streaming, `store=false`, no
-        `reasoning` field. Set `openai_model`.
+        `{openai_base_url}/v1/responses`, `store=false`. Renamer streams
+        responses with a ChatGPT login and requests a single JSON response
+        with an API key. Set `openai_model`.
 openai, Codex login
         Straps' Codex Responses endpoint, streaming, `store=false`.
         Set `codex_model`.

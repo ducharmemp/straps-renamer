@@ -49,12 +49,12 @@ local function stream_text(raw)
     end
     if #data > 0 then
       local ok, event = pcall(vim.json.decode, table.concat(data, "\n"))
-      if not ok or type(event) ~= "table" then return nil, "malformed Codex event" end
+      if not ok or type(event) ~= "table" then return nil, "malformed OpenAI event" end
       if event.type == "response.output_text.delta" then
-        if type(event.delta) ~= "string" then return nil, "malformed Codex text delta" end
+        if type(event.delta) ~= "string" then return nil, "malformed OpenAI text delta" end
         deltas[#deltas + 1] = event.delta
       elseif event.type == "response.completed" or event.type == "response.done" then
-        if type(event.response) ~= "table" then return nil, "malformed Codex terminal response" end
+        if type(event.response) ~= "table" then return nil, "malformed OpenAI terminal response" end
         local text, err = response_text(event.response)
         if event.response.status == "incomplete" or event.response.status == "failed" then return nil, err end
         if text then return text end
@@ -65,11 +65,11 @@ local function stream_text(raw)
         response.status = "incomplete"
         return response_text(response)
       elseif event.type == "error" or event.type == "response.failed" then
-        return nil, "Codex response failed"
+        return nil, "OpenAI response failed"
       end
     end
   end
-  return nil, "Codex stream ended without a terminal response"
+  return nil, "OpenAI stream ended without a terminal response"
 end
 
 local function specification(provider, cfg, prompt, ctx, key, source, account, base)
@@ -94,6 +94,7 @@ local function specification(provider, cfg, prompt, ctx, key, source, account, b
     local body = { model = model, max_output_tokens = cfg.openai_max_output_tokens or limit,
       instructions = prompt.system, input = { { role = "user", content = prompt.user } }, store = false }
     local url = base .. "/v1/responses"
+    if source == "oauth" then body.stream = true end
     if source == "codex" then
       ctx.codex_entry = providers.model_entry("openai", body.model, config)
       local extra
@@ -102,7 +103,7 @@ local function specification(provider, cfg, prompt, ctx, key, source, account, b
     elseif effort then
       body.reasoning = { effort = effort }
     end
-    return { url = url, headers = headers, body = body, stream = source == "codex", extract = response_text }
+    return { url = url, headers = headers, body = body, extract = response_text }
   end
   vim.list_extend(headers, { "-H", "anthropic-version: 2023-06-01" })
   limit = cfg.anthropic_max_tokens or limit
@@ -197,7 +198,7 @@ function M.send(provider, cfg, prompt, cb, bufnr)
             vim.trim((stderr:gsub("%s*STRAPS_HTTP_STATUS:%d+%s*$", "")))))
         end
         if not status or status == 0 then return finish(nil, "no HTTP status from curl") end
-        if spec.stream then return finish(stream_text(stdout)) end
+        if spec.body.stream then return finish(stream_text(stdout)) end
         local ok, decoded = pcall(vim.json.decode, stdout)
         if not ok or type(decoded) ~= "table" then
           return finish(nil, "response is not JSON: " .. require("straps.state").utf8_cut(stdout, 200))
