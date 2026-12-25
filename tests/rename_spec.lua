@@ -175,7 +175,7 @@ describe("renamer.rename over OpenAI", function()
     assert.equals(false, body.store)
     assert.is_nil(body.stream)
     assert.equals(require("straps_renamer.title").SYSTEM, body.instructions)
-    assert.is_not_nil(body.input:find("port the build script to just", 1, true))
+    assert.is_not_nil(body.input[1].content:find("port the build script to just", 1, true))
   end)
 
   step(function()

@@ -92,10 +92,9 @@ local function specification(provider, cfg, prompt, ctx, key, source, account, b
   local limit, effort = short.output_tokens(entry, TITLE_TOKENS), short.effort(provider, entry)
   if provider == "openai" then
     local body = { model = model, max_output_tokens = cfg.openai_max_output_tokens or limit,
-      instructions = prompt.system, input = prompt.user, store = false }
+      instructions = prompt.system, input = { { role = "user", content = prompt.user } }, store = false }
     local url = base .. "/v1/responses"
     if source == "codex" then
-      body.input = { { role = "user", content = prompt.user } }
       ctx.codex_entry = providers.model_entry("openai", body.model, config)
       local extra
       url, extra = registry.call("fn.openai_codex_request", body, ctx, account)
