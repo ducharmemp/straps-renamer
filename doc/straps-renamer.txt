@@ -55,7 +55,9 @@ extension configured: >sh
     nix run github:ducharmemp/straps-renamer#trynix
 <
 The plugin script (`plugin/straps_renamer.lua`) defines |:StrapsRenameAuto|
-and installs the automatic-rename autocmds when the plugin loads. Set a
+and installs the automatic-rename autocmds when the plugin loads. With the
+default `terminal_title = true`, it also installs the terminal-title
+autocmds, which set 'title' and 'titlestring' before `setup()` runs. Set a
 model for each route you use in `setup()` (|straps-renamer-provider|).
 The examples use the Anthropic session model.
 
@@ -190,10 +192,12 @@ Counting and failures:
 ==============================================================================
 7. CONFIGURATION              *straps-renamer-options* *straps-renamer-config*
 
-Every key of `require("straps_renamer").config`
-(`lua/straps_renamer/init.lua`) can be passed to `setup()`. Model names must
-be nonempty strings. Numbers must be finite and at least 1, except
-`auto.every_runs`, which accepts 0.
+`setup()` accepts every key of `require("straps_renamer").config`
+(`lua/straps_renamer/init.lua`) and the six model and token-limit keys
+below, which that table does not hold by default. Model names must be
+nonempty strings.
+Numbers must be finite and at least 1, except `auto.every_runs`, which
+accepts 0.
 
                                              *straps-renamer-anthropic_model*
 anthropic_model        Unset. Anthropic model ID or `"session"`.
@@ -234,6 +238,9 @@ terminal_title         Default true. Set 'title' and 'titlestring' to show the
                        unloading the session or focusing an untitled session
                        restores the previous options. Display works with
                        `auto.enabled = false` and makes no model requests.
+                       The plugin script and `setup()` install `BufEnter`,
+                       `WinEnter`, `BufFilePost` and `BufUnload` autocmds
+                       for it in the augroup `straps_renamer_terminal_title`.
                                                 *straps-renamer-auto-options*
                                                 *straps-renamer-auto.enabled*
 auto.enabled           Default true. Master switch for automatic renames.

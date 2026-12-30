@@ -17,7 +17,7 @@
         version = self.shortRev or self.dirtyShortRev or "dev";
         src = self;
         meta = {
-          description = "Model-generated, grep-friendly titles for straps.nvim sessions";
+          description = "Model-generated, grep-friendly titles for Straps sessions";
           license = nixpkgs.lib.licenses.mit;
         };
       };
@@ -68,8 +68,8 @@
                   max_title_chars = 60;
                 };
                 description = ''
-                  Passed verbatim to require("straps_renamer").setup(). See the
-                  config table in lua/straps_renamer/init.lua for every key.
+                  Passed verbatim to require("straps_renamer").setup(). See
+                  :help straps-renamer-config for every key.
                 '';
               };
             };

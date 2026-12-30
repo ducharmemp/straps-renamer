@@ -17,7 +17,7 @@ nix develop --no-write-lock-file -c bash -c 'fail=0; for s in tests/*_spec.lua; 
 
 The loop exits 0 and each spec reports no failures.
 
-Known issue: in a Git checkout with no `.jj` directory, such as a plain `git clone`, `tests/auth_spec.lua` fails 1 test ("reports provider resolver errors through rename's callback", line 372: expected 0, got 2), so the loop exits 1. When Straps finds `.git` and no `.jj` above the working directory, it runs `git rev-parse --abbrev-ref HEAD` and `git status --porcelain` through `vim.system` to describe the repository, and the spec's `vim.system` stub counts those two calls. The spec passes in a jj checkout and under `nix flake check --no-write-lock-file`, whose build copy has no `.git`.
+Known issue: in a Git checkout with no `.jj` directory, such as a plain `git clone`, `tests/auth_spec.lua` fails 1 test ("reports provider resolver errors through rename's callback", line 489: expected 0, got 2), so the loop exits 1. When Straps finds `.git` and no `.jj` above the working directory, it runs `git rev-parse --abbrev-ref HEAD` and `git status --porcelain` through `vim.system` to describe the repository, and the spec's `vim.system` stub counts those two calls. The spec passes in a jj checkout and under `nix flake check --no-write-lock-file`, whose build copy has no `.git`.
 
 ## Documentation
 
