@@ -374,7 +374,9 @@ describe(":StrapsRenameAuto and core :StrapsRename", function()
   it("leaves core's :StrapsRename in place and installs no redefinition autocmds", function()
     local cmd = vim.api.nvim_get_commands({})["StrapsRename"]
     assert.is_not_nil(cmd)
-    assert.is_nil(cmd.definition:find("straps_renamer:", 1, true), cmd.definition)
+    local description = cmd.desc or cmd.definition
+    assert.are_not.equal("", description)
+    assert.is_nil(description:find("straps_renamer:", 1, true), description)
     assert.is_false(pcall(vim.api.nvim_get_autocmds, { group = "straps_renamer" }))
   end)
 
