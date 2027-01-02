@@ -165,6 +165,7 @@ function M.send(provider, cfg, prompt, cb, bufnr)
   thread = coroutine.create(function()
     local registry = require("straps.registry")
     local slot = providers.provider_slot(provider)
+    if slot.cli then error(provider .. " does not support title requests", 0) end
     if not registry.get(slot.key_fn) then error("the " .. provider .. " layer is disabled", 0) end
     local base, base_err = providers.base_url(provider, straps_config())
     if not base then error(base_err, 0) end

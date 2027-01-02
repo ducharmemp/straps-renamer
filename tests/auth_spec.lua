@@ -122,6 +122,12 @@ describe("renamer synthetic authentication", function()
     print(("auth assertions checked=%d counterfactuals rejected=%d enabled=%s"):format(checked, counterfactuals, tostring(mutate)))
   end)
 
+  it("refuses Claude Code before sending the excerpt", function()
+    local out = send("claudecode", session())
+    equal("claudecode does not support title requests", out.err)
+    equal(0, #calls)
+  end)
+
   for _, route in ipairs({ "anthropic", "openai", "codex", "llamacpp" }) do
     local provider = route == "codex" and "openai" or route
     local option = route .. "_model"

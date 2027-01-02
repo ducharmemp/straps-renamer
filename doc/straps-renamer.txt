@@ -22,7 +22,11 @@ CONTENTS                                             *straps-renamer-contents*
 ==============================================================================
 1. INTRODUCTION           *straps-renamer-introduction* *straps-renamer-intro*
 
-|:StrapsRenameAuto| asks the session's provider for a title
+For Claude Code (`claudecode`), set the title with |:StrapsRename| {title}.
+Renamer refuses both automatic and |:StrapsRenameAuto| title requests for
+that provider.
+
+For other providers, |:StrapsRenameAuto| asks the session's provider for a title
 (|straps-renamer-provider| lists the model options) and stores it as the
 session's durable title, in the same `<session>.straps.meta` file that
 Straps' own |:StrapsRename| {title} writes. The same rename runs on its own
